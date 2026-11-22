@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# generated models and private photos
+output/*
+!output/.gitkeep
+util/*
+!util/.gitkeep
+*.stl
+*.3mf

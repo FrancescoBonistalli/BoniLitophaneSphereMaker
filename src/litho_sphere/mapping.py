@@ -1,0 +1,207 @@
+"""Image -> sphere mapping and ring layout.
+
+Angles: theta = polar angle (0 = top pole, pi = bottom pole), phi = azimuth.
+
+A surface is a stack of rings (constant theta). Ring k has `counts[k]`
+vertices at phi = 2*pi*i/counts[k]. Every count is `base_count >> s` for some
+s, so adjacent rings always have a power-of-two ratio and can be stitched
+without gaps. Rings get fewer vertices near the poles (where they are small)
+and in areas without relief, keeping edges close to the target length.
+
+The image is placed equirectangularly (longitude -> column, latitude -> row)
+and `ThicknessField` turns (theta, phi) into wall thickness in mm.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+from PIL import Image
+
+from litho_sphere.config import SphereConfig
+
+MAX_HALVINGS = 6  # base_count is a multiple of 2**MAX_HALVINGS
+MIN_RING = 8  # never fewer vertices than this on a ring
+
+
+# --------------------------------------------------------------------------
+# Layout
+# --------------------------------------------------------------------------
+
+
+@dataclass
+class RingLayout:
+    theta: np.ndarray  # (n_rings,) increasing
+    counts: np.ndarray  # (n_rings,) vertices per ring
+    top_closed: bool  # True -> an apex vertex closes the top pole
+    bottom_closed: bool
+
+    @property
+    def offsets(self) -> np.ndarray:
+        return np.concatenate([[0], np.cumsum(self.counts)[:-1]])
+
+    @property
+    def n_vertices(self) -> int:
+        return int(self.counts.sum())
+
+    def flat_angles(self) -> tuple[np.ndarray, np.ndarray]:
+        """(theta, phi) of every ring vertex, flattened ring by ring."""
+        theta = np.repeat(self.theta, self.counts)
+        ring_start = np.repeat(self.offsets, self.counts)
+        idx = np.arange(self.n_vertices) - ring_start
+        phi = 2 * np.pi * idx / np.repeat(self.counts, self.counts)
+        return theta, phi
+
+
+def opening_theta(opening_diameter: float, radius: float) -> float:
+    """Polar angle at which a circular opening of the given diameter starts."""
+    if opening_diameter <= 0:
+        return 0.0
+    return math.asin(min(1.0, (opening_diameter / 2.0) / radius))
+
+
+def theta_limits(cfg: SphereConfig) -> tuple[float, float]:
+    # Measure openings on the smallest wall radius so the hole is never
+    # narrower than requested.
+    r_min = cfg.radius - cfg.max_thickness
+    return (
+        opening_theta(cfg.top_opening_diameter, r_min),
+        math.pi - opening_theta(cfg.bottom_opening_diameter, r_min),
+    )
+
+
+def base_count(cfg: SphereConfig) -> int:
+    """Vertices on the equator ring at full resolution."""
+    step = 2**MAX_HALVINGS
+    n = math.ceil(2 * math.pi * cfg.radius / cfg.resolution)
+    return max(step, math.ceil(n / step) * step)
+
+
+def _ring_counts(theta: np.ndarray, base: int, edge: float, radius: float) -> np.ndarray:
+    ideal = 2 * np.pi * radius * np.sin(theta) / edge
+    need = np.maximum(MIN_RING, ideal)
+    s = np.floor(np.log2(base / need)).astype(int)
+    s = np.clip(s, 0, MAX_HALVINGS)
+    return base >> s
+
+
+def _linspace_step(a: float, b: float, step: float) -> np.ndarray:
+    n = max(2, math.ceil((b - a) / step) + 1)
+    return np.linspace(a, b, n)
+
+
+def _finalize(theta: np.ndarray, base: int, edge: float, cfg: SphereConfig) -> RingLayout:
+    top_closed = theta[0] <= 1e-12
+    bottom_closed = theta[-1] >= math.pi - 1e-12
+    # Pole points become apex vertices, not rings.
+    theta = theta[int(top_closed) : len(theta) - int(bottom_closed)]
+    if isinstance(edge, np.ndarray):
+        edge = edge[int(top_closed) : len(edge) - int(bottom_closed)]
+    counts = _ring_counts(theta, base, edge, cfg.radius)
+    return RingLayout(theta, counts, top_closed, bottom_closed)
+
+
+def smooth_layout(cfg: SphereConfig) -> RingLayout:
+    """Coarse layout for the surface without relief."""
+    t_top, t_bot = theta_limits(cfg)
+    theta = _linspace_step(t_top, t_bot, cfg.smooth_resolution / cfg.radius)
+    return _finalize(theta, base_count(cfg), cfg.smooth_resolution, cfg)
+
+
+def relief_layout(cfg: SphereConfig) -> RingLayout:
+    """Fine rows inside the image band, coarse rows above and below it."""
+    t_top, t_bot = theta_limits(cfg)
+    fine = cfg.resolution / cfg.radius
+    coarse = cfg.smooth_resolution / cfg.radius
+    # Image band in theta, widened by one fine row so its edge is crisp.
+    b_top = min(max(math.radians(90 - cfg.lat_max) - fine, t_top), t_bot)
+    b_bot = max(min(math.radians(90 - cfg.lat_min) + fine, t_bot), t_top)
+
+    parts, edges = [], []
+    for a, b, step, e in (
+        (t_top, b_top, coarse, cfg.smooth_resolution),
+        (b_top, b_bot, fine, cfg.resolution),
+        (b_bot, t_bot, coarse, cfg.smooth_resolution),
+    ):
+        if b - a > 1e-9:
+            seg = _linspace_step(a, b, step)
+            if parts:  # shared endpoint with previous segment
+                seg = seg[1:]
+            parts.append(seg)
+            edges.append(np.full(len(seg), e))
+    theta = np.concatenate(parts)
+    edge = np.concatenate(edges)
+    # Rings on a segment boundary keep the fine edge length.
+    fine_mask = (theta >= b_top - 1e-12) & (theta <= b_bot + 1e-12)
+    edge[fine_mask] = cfg.resolution
+    return _finalize(theta, base_count(cfg), edge, cfg)
+
+
+# --------------------------------------------------------------------------
+# Thickness field
+# --------------------------------------------------------------------------
+
+
+def brightness_to_thickness(b: np.ndarray, cfg: SphereConfig) -> np.ndarray:
+    """White -> min_thickness, black -> max_thickness (linear)."""
+    return cfg.max_thickness - b * (cfg.max_thickness - cfg.min_thickness)
+
+
+def _downsample(img: np.ndarray, max_w: int, max_h: int) -> np.ndarray:
+    """Low-pass + shrink the image to at most (max_w, max_h) to avoid aliasing."""
+    h, w = img.shape
+    new_w, new_h = min(w, max(2, max_w)), min(h, max(2, max_h))
+    if (new_w, new_h) == (w, h):
+        return img
+    pil = Image.fromarray(img.astype(np.float32))
+    return np.asarray(pil.resize((new_w, new_h), Image.Resampling.LANCZOS), dtype=np.float32)
+
+
+class ThicknessField:
+    """Wall thickness (mm) as a function of (theta, phi)."""
+
+    def __init__(self, brightness: np.ndarray, cfg: SphereConfig):
+        self.cfg = cfg
+        self.wrap = cfg.lon_span >= 360.0
+        # One image pixel per mesh sample is all the mesh can represent.
+        cols = math.ceil(base_count(cfg) * cfg.lon_span / 360.0)
+        rows = math.ceil(math.radians(cfg.lat_max - cfg.lat_min) * cfg.radius / cfg.resolution) + 1
+        self.img = np.clip(_downsample(brightness, cols, rows), 0.0, 1.0)
+
+    def __call__(self, theta: np.ndarray, phi: np.ndarray) -> np.ndarray:
+        cfg = self.cfg
+        h, w = self.img.shape
+        lat = 90.0 - np.degrees(theta)
+        lon = (np.degrees(phi) - cfg.lon_center + 180.0) % 360.0 - 180.0
+        half = cfg.lon_span / 2.0
+        inside = (lat >= cfg.lat_min) & (lat <= cfg.lat_max) & (np.abs(lon) <= half)
+
+        # Seen from outside (z up), increasing longitude runs to the viewer's
+        # right, so image left->right maps to increasing phi (no mirroring).
+        u = (lon + half) / cfg.lon_span
+        v = (cfg.lat_max - lat) / (cfg.lat_max - cfg.lat_min)
+        y = np.clip(v * (h - 1), 0, h - 1)
+        if self.wrap:
+            # Pixel-centre space, wrapping so the seam blends both edges.
+            x = u * w - 0.5
+            x0 = np.floor(x)
+            fx = x - x0
+            x0 = x0.astype(np.int64) % w
+            x1 = (x0 + 1) % w
+        else:
+            x = np.clip(u * (w - 1), 0, w - 1)
+            x0 = np.floor(x).astype(np.int64)
+            fx = x - x0
+            x1 = np.minimum(x0 + 1, w - 1)
+        y0 = np.floor(y).astype(np.int64)
+        fy = y - y0
+        y1 = np.minimum(y0 + 1, h - 1)
+        img = self.img
+        b = (img[y0, x0] * (1 - fx) + img[y0, x1] * fx) * (1 - fy) + (
+            img[y1, x0] * (1 - fx) + img[y1, x1] * fx
+        ) * fy
+        # TODO: optional cos(lat) compensation for the equirectangular stretch
+        # towards the poles; smooth blend between image area and base.
+        return np.where(inside, brightness_to_thickness(b, cfg), cfg.base_thickness)

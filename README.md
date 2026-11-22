@@ -1,2 +1,41 @@
 # BoniLitophaneSphereMaker
-This repo contains the source code of an home made version of a litophane maker
+
+A home-made lithophane sphere maker: turns a photo into a hollow Christmas ball
+with the photo in low relief, exported as an STL ready for 3D printing.
+
+See [HOW_TO_USE.md](HOW_TO_USE.md) for the short version.
+
+## Quick start
+
+```bash
+uv sync
+uv run litho-sphere util/photo.jpg -o output/ball.stl --top-opening 25
+```
+
+Main options (`uv run litho-sphere --help` for all):
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--diameter` | 80 | outer ball diameter (mm) |
+| `--min-thickness` / `--max-thickness` | 0.8 / 3.0 | wall for white / black pixels (mm) |
+| `--lat-min` / `--lat-max` | -45 / 45 | vertical extent of the photo (deg) |
+| `--lon-span` | 360 | horizontal extent (deg, 360 = full wrap) |
+| `--relief-side` | outer | relief on the outside or inside |
+| `--gamma`, `--contrast`, `--invert` | | tone adjustments |
+| `--top-opening`, `--bottom-opening` | 0 | hole diameters for the light (mm) |
+| `--resolution` | 0.3 | mesh edge length on the relief (mm) |
+| `--smooth-resolution` | 4 × resolution | mesh edge length on smooth areas (mm) |
+
+## Printing tips
+
+White PLA, 100% infill (or enough walls to fill the max thickness), 0.4 mm
+nozzle, light from inside with an LED (not incandescent).
+
+## Development
+
+```bash
+uv run pytest -q
+```
+
+See `CLAUDE.md` for architecture and conventions, and `docs/light-fitting.md`
+for the open study on the light holder.
