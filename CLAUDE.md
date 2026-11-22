@@ -10,35 +10,6 @@ light = thin), so the photo appears when the ball is lit from inside.
 Target result: similar to https://lithophanemaker.com/Lithophane%20Sphere.html.
 Output format: binary **STL**.
 
-## Stack and commands
-
-Python ≥ 3.11, managed with **uv**. Dependencies: numpy, Pillow, trimesh. Tests: pytest.
-
-```bash
-uv sync                                   # install / update the venv
-uv run pytest -q                          # run tests
-uv run litho-sphere photo.jpg -o output/ball.stl --top-opening 25
-uv run litho-sphere --help                # all parameters
-```
-
-## Layout
-
-```
-src/litho_sphere/
-  defaults.toml  ALL default values (single source; commented, site equivalents)
-  config.py    SphereConfig: parameters + docstrings + validation; defaults read from defaults.toml
-  image.py     load photo -> grayscale [0,1], crop to target aspect, gamma/contrast/invert
-  mapping.py   RingLayout (fine relief / coarse smooth) + ThicknessField (image -> mm at theta,phi)
-  mesh.py      ring stitching -> watertight trimesh (outer + inner surface, apex or opening wall)
-  export.py    mesh validation (MeshReport) and STL export
-  pipeline.py  build_sphere(image, cfg): glue of the above
-  cli.py       argparse CLI (entry point `litho-sphere`)
-tests/         pytest; mesh validity across configs, orientation, thickness range
-docs/          design notes (light-fitting.md: open study on the LED/holder)
-util/          input photos go here (git-ignored)
-output/        generated STLs (git-ignored)
-```
-
 ## Conventions and geometry
 
 - Units: **mm** for lengths, **degrees** in config/CLI (radians internally).
