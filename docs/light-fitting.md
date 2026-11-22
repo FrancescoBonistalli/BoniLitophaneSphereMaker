@@ -1,5 +1,8 @@
 # Light fitting — open study
 
+> **Chosen direction: [plan B](light-plan-b.md)** — one LED + CR2450 coin cell
+> in a printed top cap (hanger + battery compartment). Parts not bought yet.
+
 The ball must host a light source. The geometry of the opening (and any neck,
 collar or thread) depends on the lights we can actually buy, so it is not
 designed yet. The code currently supports only plain circular holes at the top
