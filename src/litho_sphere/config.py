@@ -1,54 +1,80 @@
-"""All user-tunable parameters, in one place.
+"""All user-tunable parameters.
+
+Default VALUES live in `defaults.toml` (next to this file) — read that file
+for a quick overview. This module defines the parameters, their meaning
+(docstrings) and validation.
 
 Units: millimetres for lengths, degrees for angles.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Literal
+import tomllib
+from dataclasses import dataclass, fields
+from importlib.resources import files
+from typing import Any, Literal
+
+DEFAULTS_FILE = files("litho_sphere") / "defaults.toml"
+
+
+def load_defaults() -> dict[str, Any]:
+    """defaults.toml, flattened (sections are only for readability)."""
+    data = tomllib.loads(DEFAULTS_FILE.read_text(encoding="utf-8"))
+    flat: dict[str, Any] = {}
+    for section in data.values():
+        for key, value in section.items():
+            if key in flat:
+                raise ValueError(f"defaults.toml: duplicate key {key!r}")
+            flat[key] = value
+    return flat
+
+
+_D = load_defaults()
 
 
 @dataclass
 class SphereConfig:
     # --- Ball geometry -------------------------------------------------------
-    diameter: float = 80.0
-    """Outer diameter of the ball (mm)."""
+    diameter: float = _D["diameter"]
+    """Outer diameter of the plain ball (the base wall, outside the photo)."""
 
-    min_thickness: float = 0.8
+    base_thickness: float = _D["base_thickness"]
+    """Wall of the plain ball. The photo relief starts from this level:
+    light pixels go thinner (down to min_thickness), dark pixels thicker
+    (up to max_thickness)."""
+
+    min_thickness: float = _D["min_thickness"]
     """Wall thickness for pure white pixels (most light passes)."""
 
-    max_thickness: float = 3.0
+    max_thickness: float = _D["max_thickness"]
     """Wall thickness for pure black pixels (least light passes)."""
 
-    base_thickness: float | None = None
-    """Wall thickness outside the image area. None -> min_thickness."""
-
-    relief_side: Literal["outer", "inner"] = "outer"
-    """Which surface carries the relief. 'outer': smooth inside, outer diameter
-    equals `diameter` at max thickness. 'inner': smooth outside of exactly
-    `diameter`, relief carved on the inside."""
+    relief_side: Literal["outer", "inner"] = _D["relief_side"]
+    """Which surface carries the relief; the other one is a smooth sphere.
+    'outer': relief on the outside — light areas are carved below the base
+    surface, dark areas stand out by up to max - base thickness.
+    'inner': smooth outside of exactly `diameter`, relief inside."""
 
     # --- Image placement on the sphere ---------------------------------------
-    lat_min: float = -45.0
+    lat_min: float = _D["lat_min"]
     """Lower latitude edge of the image (deg, -90 = bottom pole)."""
 
-    lat_max: float = 45.0
+    lat_max: float = _D["lat_max"]
     """Upper latitude edge of the image (deg, +90 = top pole)."""
 
-    faces: int = 2
+    faces: int = _D["faces"]
     """How many copies of the photo go around the ball. The ball is split into
     `faces` equal sectors (2 -> front and back, 180 deg each) and the photo is
     centred in each one. Every copy reads correctly from outside."""
 
-    lon_span: float = 180.0
+    lon_span: float = _D["lon_span"]
     """Horizontal angular extent of the photo on EACH face (deg), at most
     360 / faces. For no crop: lon_span = (lat_max - lat_min) * width / height."""
 
-    lon_center: float = 0.0
+    lon_center: float = _D["lon_center"]
     """Longitude where the centre of the first copy sits (deg)."""
 
-    fit: Literal["crop", "stretch", "contain"] = "crop"
+    fit: Literal["crop", "stretch", "contain"] = _D["fit"]
     """How the photo fills the area lon_span x (lat_max - lat_min):
     'crop': fill it, centre-cropping the photo to the area's aspect.
     'stretch': fill it with the whole photo, distorting it.
@@ -56,45 +82,57 @@ class SphereConfig:
     (narrower lon_span, or a lower band centred in lat_min..lat_max) and the
     rest stays at base thickness (white)."""
 
+    zoom: float = _D["zoom"]
+    """Zoom into the photo before placing it: keep the central 1/zoom of its
+    width and height (1.5 -> central 67%). The aspect ratio is unchanged, so
+    the photo keeps its size on the ball; it's a quick way to trim borders.
+    1 = no zoom."""
+
     # --- Image tone ----------------------------------------------------------
-    gamma: float = 1.0
+    gamma: float = _D["gamma"]
     """Gamma applied to brightness before mapping to thickness."""
 
-    contrast: float = 1.0
+    contrast: float = _D["contrast"]
     """Contrast multiplier around mid-grey."""
 
-    invert: bool = False
+    invert: bool = _D["invert"]
     """Invert brightness (negative lithophane)."""
 
     # --- Openings (light fitting) --------------------------------------------
     # TODO: final values depend on the LED/light fitting chosen; see
     # docs/light-fitting.md. For now these are plain circular holes.
-    top_opening_diameter: float = 0.0
+    top_opening_diameter: float = _D["top_opening_diameter"]
     """Diameter of the hole at the top pole (mm). 0 = closed."""
 
-    bottom_opening_diameter: float = 0.0
+    bottom_opening_diameter: float = _D["bottom_opening_diameter"]
     """Diameter of the hole at the bottom pole (mm). 0 = closed."""
 
     # --- Mesh ----------------------------------------------------------------
-    resolution: float = 0.3
-    """Target edge length on the outer surface (mm). Smaller = finer detail,
-    bigger STL. ~nozzle diameter / 1.5 is a good starting point."""
+    resolution: float = _D["resolution"]
+    """Vertex spacing where the relief is (mm); details down to ~4x this are
+    reproduced at full contrast. Cost scales with 1/resolution^2 (80 mm
+    ball: 0.1 -> ~3.6M triangles, ~180 MB STL; 0.2 -> ~0.9M, ~46 MB)."""
 
-    smooth_resolution: float | None = None
+    smooth_resolution: float | None = _D["smooth_resolution"]
     """Target edge length where there is no relief (the smooth wall and the
-    area outside the image). None -> 4 x resolution. Coarser keeps the STL
+    area outside the image). None or 0 -> 4 x resolution. Coarser keeps the STL
     small; at 1.2 mm the deviation from a perfect sphere is ~0.005 mm."""
 
     def __post_init__(self) -> None:
-        if self.base_thickness is None:
-            self.base_thickness = self.min_thickness
-        if self.smooth_resolution is None:
+        if not self.smooth_resolution:  # None or 0 = auto
             self.smooth_resolution = 4 * self.resolution
         self.validate()
 
     @property
     def radius(self) -> float:
         return self.diameter / 2.0
+
+    @property
+    def inner_radius_min(self) -> float:
+        """Smallest radius of the inside surface (limits the openings)."""
+        if self.relief_side == "outer":
+            return self.radius - self.base_thickness
+        return self.radius - self.max_thickness
 
     @property
     def sector(self) -> float:
@@ -108,7 +146,6 @@ class SphereConfig:
             raise ValueError("need 0 < min_thickness <= max_thickness")
         if self.max_thickness >= self.radius:
             raise ValueError("max_thickness must be smaller than the radius")
-        assert self.base_thickness is not None
         if not self.min_thickness <= self.base_thickness <= self.max_thickness:
             raise ValueError("base_thickness must lie in [min_thickness, max_thickness]")
         if not -90.0 <= self.lat_min < self.lat_max <= 90.0:
@@ -125,7 +162,15 @@ class SphereConfig:
             raise ValueError("smooth_resolution must be >= resolution")
         for name in ("top_opening_diameter", "bottom_opening_diameter"):
             d = getattr(self, name)
-            if not 0 <= d < self.diameter - 2 * self.max_thickness:
+            if not 0 <= d < 2 * self.inner_radius_min:
                 raise ValueError(f"{name} must be in [0, inner diameter)")
+        if self.zoom < 1.0:
+            raise ValueError("zoom must be >= 1 (1 = no zoom, 1.5 = 150%)")
         if self.gamma <= 0 or self.contrast <= 0:
             raise ValueError("gamma and contrast must be > 0")
+
+
+# defaults.toml and SphereConfig must list exactly the same parameters.
+_missing = {f.name for f in fields(SphereConfig)} ^ set(_D)
+if _missing:
+    raise RuntimeError(f"defaults.toml out of sync with SphereConfig: {sorted(_missing)}")

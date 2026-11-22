@@ -91,7 +91,9 @@ class _Surface:
 
 
 def build_mesh(field: ThicknessField, cfg: SphereConfig) -> trimesh.Trimesh:
-    r_fixed_in = cfg.radius - cfg.max_thickness
+    # Outer relief: the inside is a smooth sphere set so that base-thickness
+    # areas land exactly on `diameter`.
+    r_fixed_in = cfg.radius - cfg.base_thickness
 
     def relief_out(t, p):
         return r_fixed_in + field(t, p)

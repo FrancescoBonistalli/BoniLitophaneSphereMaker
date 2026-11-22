@@ -14,17 +14,20 @@
 | Option | Default | Effect |
 |---|---|---|
 | `--diameter` | 80 | ball size (mm) |
-| `--min-thickness` `--max-thickness` | 0.8 / 3.0 | wall for white / black (mm) |
+| `--base-thickness` | 1.6 | plain ball wall (mm) |
+| `--min-thickness` `--max-thickness` | 0.6 / 2.7 | photo: white thinner, black thicker (mm) |
 | `--faces` | 2 | copies of the photo (2 = front + back, 180° each) |
 | `--lat-min` `--lat-max` | -45 / 45 | photo height on the ball (deg) |
 | `--lon-span` | 180 | photo width **per face** (deg, max 360 / faces) |
 | `--lon-center` | 0 | rotate the photos around the ball (deg) |
 | `--top-opening` `--bottom-opening` | 0 | hole for the light (mm) |
 | `--fit` | crop | `crop` / `stretch` / `contain` (see below) |
+| `--zoom` | 1 | zoom into the photo centre (1.5 = 150%): trims borders, same size on the ball |
 | `--contrast` `--gamma` `--invert` | 1 / 1 / off | tone tweaks |
-| `--resolution` | 0.3 | detail (mm); lower = finer, bigger file |
+| `--resolution` | 0.1 | detail (mm); 0.1 ≈ 180 MB / 4 s, 0.2 ≈ 46 MB / 1.5 s |
 
 All options: `uv run litho-sphere --help`
+All default values in one file: [`src/litho_sphere/defaults.toml`](src/litho_sphere/defaults.toml)
 
 ## Two faces
 
@@ -65,4 +68,5 @@ bottom edge (sphere geometry); a smaller height (±35) reduces this.
 
 ## Tips
 
+- Too much background around the subject → `--zoom 1.3` (or 1.5, 2 ...).
 - Low-contrast photo → `--contrast 1.3`. Too dark → `--gamma 0.8`.

@@ -35,6 +35,16 @@ def target_aspect(cfg: SphereConfig) -> float:
     return cfg.lon_span / (cfg.lat_max - cfg.lat_min)
 
 
+def apply_zoom(brightness: np.ndarray, zoom: float) -> np.ndarray:
+    """Keep the central 1/zoom of the photo (same aspect ratio)."""
+    if zoom <= 1.0:
+        return brightness
+    h, w = brightness.shape
+    new_h, new_w = max(1, round(h / zoom)), max(1, round(w / zoom))
+    y0, x0 = (h - new_h) // 2, (w - new_w) // 2
+    return brightness[y0 : y0 + new_h, x0 : x0 + new_w]
+
+
 def contain_config(cfg: SphereConfig, height: int, width: int) -> SphereConfig:
     """Config whose photo area has the photo's aspect and fits inside cfg's area.
 
@@ -83,7 +93,7 @@ def adjust_tone(brightness: np.ndarray, cfg: SphereConfig) -> np.ndarray:
 def prepare_image(
     source: str | Path | np.ndarray, cfg: SphereConfig
 ) -> tuple[np.ndarray, SphereConfig]:
-    """Full image pipeline: load -> fit -> tone.
+    """Full image pipeline: load -> zoom -> fit -> tone.
 
     `source` is a file path or a brightness array in [0, 1] (rows, cols).
     Returns the processed brightness and the effective config (differs from
@@ -93,6 +103,7 @@ def prepare_image(
         brightness = source.astype(np.float32)
     else:
         brightness = load_grayscale(source)
+    brightness = apply_zoom(brightness, cfg.zoom)
     if cfg.fit == "contain":
         cfg = contain_config(cfg, *brightness.shape)
     return adjust_tone(fit_to_region(brightness, cfg), cfg), cfg

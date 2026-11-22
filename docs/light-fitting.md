@@ -14,6 +14,14 @@ and/or bottom pole (`--top-opening`, `--bottom-opening`, diameter in mm).
 | Coin-cell LED module (CR2032) | small; could clip into a printed cap | ? mm |
 | Standard ornament cap + hook | metal cap with spring prongs, ~?mm neck | ? mm neck |
 
+## Reference: lithophanemaker.com sphere
+
+Its options: a **bottom cylinder** (outer diameter, height, wall thickness,
+plus an inner ledge diameter) that meets the sphere's outer surface — used as
+a stand / holder for a tea-light or LED — and a **top hole** (outer diameter,
+0 = none). Note: there "Sphere Diameter" is the *inside* diameter; here
+`--diameter` is the outside of the plain ball.
+
 ## To decide
 
 - Opening diameter and position (top / bottom / both).

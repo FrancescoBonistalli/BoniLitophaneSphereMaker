@@ -65,7 +65,7 @@ def opening_theta(opening_diameter: float, radius: float) -> float:
 def theta_limits(cfg: SphereConfig) -> tuple[float, float]:
     # Measure openings on the smallest wall radius so the hole is never
     # narrower than requested.
-    r_min = cfg.radius - cfg.max_thickness
+    r_min = cfg.inner_radius_min
     return (
         opening_theta(cfg.top_opening_diameter, r_min),
         math.pi - opening_theta(cfg.bottom_opening_diameter, r_min),
@@ -150,7 +150,7 @@ def brightness_to_thickness(b: np.ndarray, cfg: SphereConfig) -> np.ndarray:
 
 
 def _downsample(img: np.ndarray, max_w: int, max_h: int) -> np.ndarray:
-    """Low-pass + shrink the image to at most (max_w, max_h) to avoid aliasing."""
+    """Shrink the image (LANCZOS) to at most (max_w, max_h); never enlarges."""
     h, w = img.shape
     new_w, new_h = min(w, max(2, max_w)), min(h, max(2, max_h))
     if (new_w, new_h) == (w, h):
@@ -159,17 +159,51 @@ def _downsample(img: np.ndarray, max_w: int, max_h: int) -> np.ndarray:
     return np.asarray(pil.resize((new_w, new_h), Image.Resampling.LANCZOS), dtype=np.float32)
 
 
+def _lanczos_lowpass(img: np.ndarray, scale: float, axis: int, wrap: bool) -> np.ndarray:
+    """Low-pass `img` along `axis` with a Lanczos-3 kernel `scale` pixels wide.
+
+    Removes detail finer than `scale` pixels (the mesh vertex spacing) while
+    keeping the image on its finer pixel grid.
+    """
+    if scale <= 1.0:
+        return img
+    r = math.ceil(3 * scale)
+    n = np.arange(-r, r + 1)
+    kernel = np.sinc(n / scale) * np.sinc(n / (3 * scale))
+    kernel /= kernel.sum()
+    pad = [(0, 0), (0, 0)]
+    pad[axis] = (r, r)
+    padded = np.pad(img, pad, mode="wrap" if wrap else "edge")
+    out = np.zeros_like(img)
+    size = img.shape[axis]
+    for i, k in enumerate(kernel):  # 2r+1 vectorised shifted adds
+        out += k * padded.take(np.arange(i, i + size), axis=axis)
+    return out
+
+
 class ThicknessField:
     """Wall thickness (mm) as a function of (theta, phi)."""
+
+    OVERSAMPLE = 3  # stored image pixels per mesh vertex spacing
 
     def __init__(self, brightness: np.ndarray, cfg: SphereConfig):
         self.cfg = cfg
         # Photo fills its whole face -> its edges meet the next copy's edges.
         self.wrap = cfg.lon_span >= cfg.sector - 1e-9
-        # One image pixel per mesh sample is all the mesh can represent.
-        cols = math.ceil(base_count(cfg) * cfg.lon_span / 360.0)
-        rows = math.ceil(math.radians(cfg.lat_max - cfg.lat_min) * cfg.radius / cfg.resolution) + 1
-        self.img = np.clip(_downsample(brightness, cols, rows), 0.0, 1.0)
+
+        # Anti-aliasing, done once: keep the photo at ~OVERSAMPLE pixels per
+        # vertex, then low-pass it to the vertex spacing. Shrinking straight
+        # to 1 pixel per vertex would blur twice (vertices don't line up with
+        # pixels): measured 1.2 mm detail at 0.3 mm resolution kept 75%
+        # contrast that way; oversampling alone keeps detail but turns
+        # too-fine texture into moire. This keeps both right.
+        verts_x = base_count(cfg) * cfg.lon_span / 360.0
+        verts_y = math.radians(cfg.lat_max - cfg.lat_min) * cfg.radius / cfg.resolution
+        k = self.OVERSAMPLE
+        img = _downsample(brightness, math.ceil(k * verts_x), math.ceil(k * verts_y))
+        img = _lanczos_lowpass(img, img.shape[1] / verts_x, axis=1, wrap=self.wrap)
+        img = _lanczos_lowpass(img, img.shape[0] / verts_y, axis=0, wrap=False)
+        self.img = np.clip(img, 0.0, 1.0)
 
     def __call__(self, theta: np.ndarray, phi: np.ndarray) -> np.ndarray:
         cfg = self.cfg

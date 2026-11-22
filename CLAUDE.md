@@ -25,7 +25,8 @@ uv run litho-sphere --help                # all parameters
 
 ```
 src/litho_sphere/
-  config.py    SphereConfig dataclass: every tunable parameter + validation
+  defaults.toml  ALL default values (single source; commented, site equivalents)
+  config.py    SphereConfig: parameters + docstrings + validation; defaults read from defaults.toml
   image.py     load photo -> grayscale [0,1], crop to target aspect, gamma/contrast/invert
   mapping.py   RingLayout (fine relief / coarse smooth) + ThicknessField (image -> mm at theta,phi)
   mesh.py      ring stitching -> watertight trimesh (outer + inner surface, apex or opening wall)
@@ -55,10 +56,11 @@ output/        generated STLs (git-ignored)
   `build_sphere_with_config()` / `prepare_image()` to get it.
 - Seen from outside, image left→right = increasing phi on every face
   (do not mirror; covered by `test_image_not_mirrored_from_outside`).
-- Thickness: white → `min_thickness`, black → `max_thickness`, outside image →
-  `base_thickness`.
-- `relief_side="outer"`: inner radius fixed at `R - max_thickness`.
-  `"inner"`: outer radius fixed at `R`, relief carved inside.
+- Thickness: the plain ball has `base_thickness` (default 1.6) and its outer
+  surface is exactly `diameter`. In the photo: white → `min_thickness`
+  (carved below the base), black → `max_thickness` (stands out above it).
+- `relief_side="outer"`: inside is a smooth sphere of radius `R - base`.
+  `"inner"`: outside is a smooth sphere of radius `R`, relief carved inside.
 - Surfaces are stacks of rings (constant theta). Ring vertex counts are
   `base_count >> s` (base_count multiple of 64), so neighbouring rings always
   have a power-of-two ratio and `stitch()` joins them gap-free. Counts shrink
@@ -69,8 +71,11 @@ output/        generated STLs (git-ignored)
 - Every vertex is created once; faces index directly (`process=False`, no
   merge). Closed pole = one apex vertex + fan; opening = `stitch()` between
   the outer and inner rim rings.
-- The photo is low-pass resized (LANCZOS) to the mesh sampling density before
-  bilinear sampling; at 360 deg the sampling wraps so the seam blends.
+- Anti-aliasing (`ThicknessField.__init__`): photo shrunk to ~3 px per vertex,
+  then a Lanczos-3 low-pass sized to the vertex spacing, then bilinear
+  sampling at the vertices. Don't shrink to 1 px/vertex (double blur) and
+  don't skip the low-pass (moire) — `test_detail_kept_and_no_moire`.
+  When the photo fills its face, x sampling/filtering wraps so seams blend.
 
 ## Rules
 
@@ -78,9 +83,12 @@ output/        generated STLs (git-ignored)
   Any change to `mesh.py` or `mapping.py` must keep `uv run pytest` green; add a
   test case for new geometry (e.g. new opening/neck types).
 - Keep heavy work vectorised in NumPy — no per-vertex Python loops (loops
-  over rings are fine). Default 80 mm ball ≈ 430k triangles, ~21 MB, ~1 s.
-- New parameters go in `SphereConfig` (with docstring + validation) and are
-  exposed in `cli.py`.
+  over rings are fine). Default 80 mm ball (0.1 mm) ≈ 3.6M triangles, ~180 MB, ~4 s, ~1.2 GB RAM.
+  Mesh check uses `export.closed_and_consistent` + `signed_volume` (trimesh's
+  is_watertight / volume are 5-20x slower at this size).
+- New parameters: default value in `defaults.toml` (with a comment), field in
+  `SphereConfig` as `= _D["name"]` (with docstring + validation), option in
+  `cli.py`. Import fails if the toml and the dataclass get out of sync.
 - Don't commit photos or STLs.
 
 ## Open topics / roadmap
