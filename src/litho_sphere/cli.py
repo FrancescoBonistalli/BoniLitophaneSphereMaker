@@ -9,7 +9,7 @@ from pathlib import Path
 
 from litho_sphere.config import SphereConfig
 from litho_sphere.export import check_mesh, export_stl
-from litho_sphere.pipeline import build_sphere
+from litho_sphere.pipeline import build_sphere_with_config
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -33,9 +33,14 @@ def build_parser() -> argparse.ArgumentParser:
     g = p.add_argument_group("image placement (degrees)")
     g.add_argument("--lat-min", type=float, default=d.lat_min)
     g.add_argument("--lat-max", type=float, default=d.lat_max)
-    g.add_argument("--lon-span", type=float, default=d.lon_span)
+    g.add_argument("--faces", type=int, default=d.faces,
+                   help="copies of the photo around the ball (2 = front + back)")
+    g.add_argument("--lon-span", type=float, default=d.lon_span,
+                   help="photo width per face; no crop: (lat-max - lat-min) * w / h")
     g.add_argument("--lon-center", type=float, default=d.lon_center)
-    g.add_argument("--fit", choices=["crop", "stretch"], default=d.fit)
+    g.add_argument("--fit", choices=["crop", "stretch", "contain"], default=d.fit,
+                   help="crop: fill area, cut excess; stretch: fill area, distort; "
+                        "contain: whole photo, undistorted, white around it")
 
     g = p.add_argument_group("tone")
     g.add_argument("--gamma", type=float, default=d.gamma)
@@ -65,6 +70,7 @@ def main(argv: list[str] | None = None) -> int:
             relief_side=args.relief_side,
             lat_min=args.lat_min,
             lat_max=args.lat_max,
+            faces=args.faces,
             lon_span=args.lon_span,
             lon_center=args.lon_center,
             fit=args.fit,
@@ -82,10 +88,12 @@ def main(argv: list[str] | None = None) -> int:
 
     out = args.output or Path("output") / f"{args.image.stem}.stl"
     t0 = time.perf_counter()
-    mesh = build_sphere(args.image, cfg)
+    mesh, eff = build_sphere_with_config(args.image, cfg)
     report = check_mesh(mesh)
     export_stl(mesh, out)
     print(f"{out}  ({time.perf_counter() - t0:.1f}s)\n{report}")
+    print(f"photo: {eff.faces} face(s), lon-span {eff.lon_span:.1f} deg, "
+          f"lat {eff.lat_min:.1f}..{eff.lat_max:.1f} deg")
     if not report.printable:
         print("warning: mesh is not watertight/consistent - check before printing",
               file=sys.stderr)

@@ -36,15 +36,25 @@ class SphereConfig:
     lat_max: float = 45.0
     """Upper latitude edge of the image (deg, +90 = top pole)."""
 
-    lon_span: float = 360.0
-    """Horizontal angular extent of the image (deg). 360 = full wrap."""
+    faces: int = 2
+    """How many copies of the photo go around the ball. The ball is split into
+    `faces` equal sectors (2 -> front and back, 180 deg each) and the photo is
+    centred in each one. Every copy reads correctly from outside."""
+
+    lon_span: float = 180.0
+    """Horizontal angular extent of the photo on EACH face (deg), at most
+    360 / faces. For no crop: lon_span = (lat_max - lat_min) * width / height."""
 
     lon_center: float = 0.0
-    """Longitude where the image centre sits (deg)."""
+    """Longitude where the centre of the first copy sits (deg)."""
 
-    fit: Literal["crop", "stretch"] = "crop"
-    """'crop': centre-crop the photo to the target aspect ratio (no distortion
-    at the equator). 'stretch': use the whole photo, distorting it."""
+    fit: Literal["crop", "stretch", "contain"] = "crop"
+    """How the photo fills the area lon_span x (lat_max - lat_min):
+    'crop': fill it, centre-cropping the photo to the area's aspect.
+    'stretch': fill it with the whole photo, distorting it.
+    'contain': whole photo, undistorted, as large as fits; the area shrinks
+    (narrower lon_span, or a lower band centred in lat_min..lat_max) and the
+    rest stays at base thickness (white)."""
 
     # --- Image tone ----------------------------------------------------------
     gamma: float = 1.0
@@ -86,6 +96,11 @@ class SphereConfig:
     def radius(self) -> float:
         return self.diameter / 2.0
 
+    @property
+    def sector(self) -> float:
+        """Angular width of one face (deg)."""
+        return 360.0 / self.faces
+
     def validate(self) -> None:
         if self.diameter <= 0:
             raise ValueError("diameter must be > 0")
@@ -98,8 +113,12 @@ class SphereConfig:
             raise ValueError("base_thickness must lie in [min_thickness, max_thickness]")
         if not -90.0 <= self.lat_min < self.lat_max <= 90.0:
             raise ValueError("need -90 <= lat_min < lat_max <= 90")
-        if not 0 < self.lon_span <= 360.0:
-            raise ValueError("lon_span must be in (0, 360]")
+        if not isinstance(self.faces, int) or self.faces < 1:
+            raise ValueError("faces must be an integer >= 1")
+        if not 0 < self.lon_span <= self.sector:
+            raise ValueError(
+                f"lon_span must be in (0, {self.sector:g}] with {self.faces} face(s)"
+            )
         if self.resolution <= 0:
             raise ValueError("resolution must be > 0")
         if self.smooth_resolution < self.resolution:

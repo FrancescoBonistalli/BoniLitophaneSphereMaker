@@ -65,6 +65,8 @@ def test_image_not_mirrored_from_outside():
     "kw",
     [
         dict(lon_span=120, lon_center=45),  # partial wrap
+        dict(faces=1, lon_span=360),  # single full-wrap copy
+        dict(faces=3, lon_span=90, lon_center=30),
         dict(lat_min=-90, lat_max=90, fit="stretch"),  # image reaches the poles
         dict(lat_min=-10, lat_max=80, top_opening_diameter=15),  # band next to hole
         dict(resolution=0.7, smooth_resolution=3.0),  # big fine/coarse ratio
@@ -83,16 +85,17 @@ def test_no_slivers_at_poles():
     assert mesh.edges_unique_length.min() > 0.2 * cfg.resolution
 
 
-def test_full_wrap_seam_blends():
-    """At 360 deg the left and right image edges meet without a jump."""
+@pytest.mark.parametrize("faces", [1, 2, 3])
+def test_full_wrap_seam_blends(faces):
+    """When the photo fills its face, left and right edges meet without a jump."""
     from litho_sphere.mapping import ThicknessField
 
     img = np.full((20, 100), 0.5, dtype=np.float32)
     img[:, 0] = 0.0
     img[:, -1] = 1.0
-    cfg = SphereConfig(diameter=60, resolution=1.0)
+    cfg = SphereConfig(diameter=60, resolution=1.0, faces=faces, lon_span=360 / faces)
     field = ThicknessField(img, cfg)
-    seam_phi = np.radians(cfg.lon_center + 180.0)  # image edges meet here
+    seam_phi = np.radians(cfg.lon_center + cfg.sector / 2)  # edges meet here
     t = field(np.array([np.pi / 2]), np.array([seam_phi]))
     mid = (cfg.min_thickness + cfg.max_thickness) / 2
     assert t[0] == pytest.approx(mid, abs=0.05)
@@ -106,3 +109,56 @@ def test_transparent_png_is_white(tmp_path):
     p = tmp_path / "a.png"
     Image.new("RGBA", (4, 4), (0, 0, 0, 0)).save(p)
     assert load_grayscale(p).min() == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("faces", [2, 3])
+def test_photo_repeated_on_every_face(faces):
+    """Each face carries an identical copy, readable from outside."""
+    from litho_sphere.mapping import ThicknessField
+
+    rng = np.random.default_rng(0)
+    img = rng.random((30, 60), dtype=np.float32)
+    cfg = SphereConfig(diameter=60, resolution=1.0, faces=faces, lon_span=100)
+    field = ThicknessField(img, cfg)
+    theta = rng.uniform(np.pi / 4, 3 * np.pi / 4, 500)
+    phi = rng.uniform(0, 2 * np.pi, 500)
+    t0 = field(theta, phi)
+    for k in range(1, faces):
+        tk = field(theta, phi + k * 2 * np.pi / faces)
+        np.testing.assert_allclose(tk, t0, atol=1e-6)
+    assert t0.std() > 0.1  # the photo is actually there
+
+
+def test_lon_span_limited_by_faces():
+    with pytest.raises(ValueError):
+        SphereConfig(faces=2, lon_span=200)
+
+
+@pytest.mark.parametrize(
+    "shape,lon_span,lat",
+    [
+        ((800, 600), 67.5, (-45, 45)),  # 3:4 portrait -> narrower, full height
+        ((600, 600), 90.0, (-45, 45)),  # square
+        ((100, 400), 180.0, (-22.5, 22.5)),  # 4:1 panorama -> lower band
+    ],
+)
+def test_fit_contain(shape, lon_span, lat):
+    from litho_sphere.image import prepare_image
+
+    img = np.random.default_rng(0).random(shape, dtype=np.float32)
+    cfg = SphereConfig(fit="contain")
+    out, eff = prepare_image(img, cfg)
+    assert eff.lon_span == pytest.approx(lon_span)
+    assert (eff.lat_min, eff.lat_max) == pytest.approx(lat)
+    assert out.shape == shape  # nothing cropped
+    assert cfg.lon_span == 180.0  # caller's config untouched
+
+
+def test_fit_contain_builds_printable_mesh():
+    from litho_sphere.pipeline import build_sphere_with_config
+
+    img = np.random.default_rng(0).random((80, 60), dtype=np.float32)
+    cfg = SphereConfig(diameter=60, resolution=1.5, fit="contain")
+    mesh, eff = build_sphere_with_config(img, cfg)
+    assert eff.lon_span == pytest.approx(67.5)
+    assert check_mesh(mesh).printable

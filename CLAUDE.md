@@ -43,8 +43,17 @@ output/        generated STLs (git-ignored)
 - Units: **mm** for lengths, **degrees** in config/CLI (radians internally).
 - Sphere coordinates: z up; `theta` = polar angle (0 = top pole, π = bottom),
   `phi` = azimuth in [0, 2π), no duplicated seam column (indices wrap).
-- Image placement is equirectangular: longitude → column, latitude → row,
-  centred on `lon_center`. Seen from outside, image left→right = increasing phi
+- Image placement is equirectangular: longitude → column, latitude → row.
+- **Faces**: the ball is split into `faces` sectors of `360/faces` deg
+  (default 2 → front + back, 180 deg each); the photo is repeated, centred,
+  on every face (first one at `lon_center`). `lon_span` is the photo width
+  per face (≤ sector). No-crop formula:
+  `lon_span = (lat_max - lat_min) * width / height` (table in HOW_TO_USE.md).
+- `fit`: crop | stretch | contain. `contain` is resolved in
+  `image.contain_config()` once the photo size is known: it returns an
+  effective config (smaller lon_span or lat band) — use
+  `build_sphere_with_config()` / `prepare_image()` to get it.
+- Seen from outside, image left→right = increasing phi on every face
   (do not mirror; covered by `test_image_not_mirrored_from_outside`).
 - Thickness: white → `min_thickness`, black → `max_thickness`, outside image →
   `base_thickness`.

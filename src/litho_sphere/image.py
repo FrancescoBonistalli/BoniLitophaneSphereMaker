@@ -6,6 +6,7 @@ Output of this module is always a float32 brightness array in [0, 1]
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -34,8 +35,28 @@ def target_aspect(cfg: SphereConfig) -> float:
     return cfg.lon_span / (cfg.lat_max - cfg.lat_min)
 
 
+def contain_config(cfg: SphereConfig, height: int, width: int) -> SphereConfig:
+    """Config whose photo area has the photo's aspect and fits inside cfg's area.
+
+    lon_span = (lat_max - lat_min) * width / height if that fits, otherwise the
+    full lon_span is used and the latitude band shrinks around its centre.
+    """
+    lat_span = cfg.lat_max - cfg.lat_min
+    aspect = width / height
+    if lat_span * aspect <= cfg.lon_span:
+        new = replace(cfg, lon_span=lat_span * aspect)
+    else:
+        mid = (cfg.lat_max + cfg.lat_min) / 2
+        half = cfg.lon_span / aspect / 2
+        new = replace(cfg, lat_min=mid - half, lat_max=mid + half)
+    # The area now matches the photo exactly: nothing left to crop.
+    return replace(new, fit="stretch")
+
+
 def fit_to_region(brightness: np.ndarray, cfg: SphereConfig) -> np.ndarray:
     """Centre-crop the photo to the region's aspect ratio (if cfg.fit == 'crop')."""
+    if cfg.fit == "contain":
+        raise ValueError("resolve fit='contain' with contain_config() first")
     if cfg.fit == "stretch":
         return brightness
     h, w = brightness.shape
@@ -59,6 +80,19 @@ def adjust_tone(brightness: np.ndarray, cfg: SphereConfig) -> np.ndarray:
     return b.astype(np.float32)
 
 
-def prepare_image(path: str | Path, cfg: SphereConfig) -> np.ndarray:
-    """Full image pipeline: load -> fit -> tone."""
-    return adjust_tone(fit_to_region(load_grayscale(path), cfg), cfg)
+def prepare_image(
+    source: str | Path | np.ndarray, cfg: SphereConfig
+) -> tuple[np.ndarray, SphereConfig]:
+    """Full image pipeline: load -> fit -> tone.
+
+    `source` is a file path or a brightness array in [0, 1] (rows, cols).
+    Returns the processed brightness and the effective config (differs from
+    `cfg` only for fit='contain', where the photo area is resized).
+    """
+    if isinstance(source, np.ndarray):
+        brightness = source.astype(np.float32)
+    else:
+        brightness = load_grayscale(source)
+    if cfg.fit == "contain":
+        cfg = contain_config(cfg, *brightness.shape)
+    return adjust_tone(fit_to_region(brightness, cfg), cfg), cfg

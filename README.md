@@ -19,7 +19,9 @@ Main options (`uv run litho-sphere --help` for all):
 | `--diameter` | 80 | outer ball diameter (mm) |
 | `--min-thickness` / `--max-thickness` | 0.8 / 3.0 | wall for white / black pixels (mm) |
 | `--lat-min` / `--lat-max` | -45 / 45 | vertical extent of the photo (deg) |
-| `--lon-span` | 360 | horizontal extent (deg, 360 = full wrap) |
+| `--faces` | 2 | copies of the photo around the ball (front + back) |
+| `--lon-span` | 180 | photo width per face (deg, max 360 / faces) |
+| `--fit` | crop | `crop` / `stretch` / `contain` (whole photo, white around) |
 | `--relief-side` | outer | relief on the outside or inside |
 | `--gamma`, `--contrast`, `--invert` | | tone adjustments |
 | `--top-opening`, `--bottom-opening` | 0 | hole diameters for the light (mm) |

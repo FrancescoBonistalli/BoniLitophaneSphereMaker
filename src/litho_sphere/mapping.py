@@ -164,7 +164,8 @@ class ThicknessField:
 
     def __init__(self, brightness: np.ndarray, cfg: SphereConfig):
         self.cfg = cfg
-        self.wrap = cfg.lon_span >= 360.0
+        # Photo fills its whole face -> its edges meet the next copy's edges.
+        self.wrap = cfg.lon_span >= cfg.sector - 1e-9
         # One image pixel per mesh sample is all the mesh can represent.
         cols = math.ceil(base_count(cfg) * cfg.lon_span / 360.0)
         rows = math.ceil(math.radians(cfg.lat_max - cfg.lat_min) * cfg.radius / cfg.resolution) + 1
@@ -174,7 +175,10 @@ class ThicknessField:
         cfg = self.cfg
         h, w = self.img.shape
         lat = 90.0 - np.degrees(theta)
-        lon = (np.degrees(phi) - cfg.lon_center + 180.0) % 360.0 - 180.0
+        # Longitude relative to the centre of the nearest face, in
+        # [-sector/2, sector/2): every face gets its own copy of the photo.
+        sector = cfg.sector
+        lon = (np.degrees(phi) - cfg.lon_center + sector / 2) % sector - sector / 2
         half = cfg.lon_span / 2.0
         inside = (lat >= cfg.lat_min) & (lat <= cfg.lat_max) & (np.abs(lon) <= half)
 
@@ -184,7 +188,7 @@ class ThicknessField:
         v = (cfg.lat_max - lat) / (cfg.lat_max - cfg.lat_min)
         y = np.clip(v * (h - 1), 0, h - 1)
         if self.wrap:
-            # Pixel-centre space, wrapping so the seam blends both edges.
+            # Pixel-centre space, wrapping so the seam between faces blends.
             x = u * w - 0.5
             x0 = np.floor(x)
             fx = x - x0
