@@ -89,12 +89,19 @@ Output format: binary **STL**.
 ## GUI (`litho-ui`, `ui.py`, `preview.py`, `desktop.py`)
 
 Tkinter desktop window (labels in Italian). Left: live preview from
-`preview.render` (pure NumPy + Pillow, ~60 ms): orthographic view of the ball
+`preview.PreviewRenderer` (pure NumPy + Pillow; `render()` = one-shot): orthographic view of the ball
 lit from inside, colour from the wall thickness via the real
 `ThicknessField` (so faces/crop/zoom/orientation match the STL), ball removed
 above the cut and the lid drawn there; the band covered by the cap's inner
 base is dark, orange where the photo is; same warnings as litho-cap
-(`preview.analyse`). View sliders: value shown, snap to the start view
+(`preview.analyse`). Speed (640 px, Tk included): the renderer caches a
+lat/lon texture of the field per parameter set (`_Scene`, ~60 ms) and
+per-pixel lat/azimuth/shading per elevation (`_View`, ~25 ms); turning the
+view is only a longitude shift + lookups (~14 ms, ~70 fps). Keep it that way
+(no trigonometry / field sampling per rotation frame);
+`test_preview_cache_matches_fresh_render` checks the cache. View sliders
+throttle redraws (`schedule_preview(throttle=True)`), parameters debounce. View sliders (turn -180..180, tilt -60..60; from below the lid is drawn
+before the ball, `_View.backdrop`): value shown, snap to the start view
 (`VIEW_LON`/`VIEW_ELEV`, within `VIEW_SNAP`), double click or "Vista iniziale"
 resets. Right: photo from `photos/`, parameters (tabs "Tono e mesh" and
 "Tappo luce" hidden unless the "Avanzate" checkbox, `adv_pages`; hidden values

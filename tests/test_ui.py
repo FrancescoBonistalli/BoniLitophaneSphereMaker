@@ -8,7 +8,7 @@ import pytest
 from litho_sphere import SphereConfig
 from litho_sphere.config import load_defaults
 from litho_sphere.light_cap import CapConfig
-from litho_sphere.preview import BACKGROUND, LID_TOP, analyse, icon, render
+from litho_sphere.preview import BACKGROUND, LID_TOP, PreviewRenderer, analyse, icon, render
 from litho_sphere.ui import (build_jobs, list_photos, list_presets, load_preset, preset_path,
                              save_preset)
 
@@ -30,6 +30,21 @@ def test_preview_orientation_and_cap():
     img, _ = render(photo, cfg, CapConfig(), size=300, view_elev=40)
     a = np.asarray(img)
     assert (np.all(a[:110] == LID_TOP, axis=-1)).sum() > 500
+
+
+def test_preview_cache_matches_fresh_render():
+    """Frames from a reused renderer (cached texture / per-pixel geometry)
+    equal a render from scratch, also after changing view and parameters."""
+    rng = np.random.default_rng(1)
+    photo = rng.random((80, 120)).astype(np.float32)
+    r = PreviewRenderer()
+    cfg, cap = SphereConfig(faces=3, lon_span=100, lat_max=58), CapConfig()
+    for cfg_, lon, elev in [(cfg, 0, 15), (cfg, 47, 15), (cfg, -130, 33),
+                            (SphereConfig(lat_min=-20), 10, 33), (cfg, 10, 0),
+                            (cfg, 80, -30), (cfg, 80, -60)]:
+        a, ia = r.render(photo, cfg_, cap, size=200, view_lon=lon, view_elev=elev)
+        b, ib = render(photo, cfg_, cap, size=200, view_lon=lon, view_elev=elev)
+        assert np.array_equal(np.asarray(a), np.asarray(b)) and ia.warnings == ib.warnings
 
 
 def test_preview_without_cap_and_errors():

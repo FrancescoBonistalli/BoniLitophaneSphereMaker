@@ -259,7 +259,9 @@ def run_gui(workdir: Path) -> None:
     from PIL import ImageTk
 
     from litho_sphere.image import load_grayscale
-    from litho_sphere.preview import icon, render, shrink
+    from litho_sphere.preview import PreviewRenderer, icon, shrink
+
+    no_photo = np.ones((2, 2), dtype=np.float32)  # placeholder ball (same object: cached)
 
     class Param:
         def __init__(self, spec: Spec, default) -> None:
@@ -337,6 +339,7 @@ def run_gui(workdir: Path) -> None:
             self._photo_cache: dict[Path, np.ndarray] = {}
             self._pending = None
             self._tkimg = None
+            self.renderer = PreviewRenderer()  # keeps the work between frames
             self.proc: subprocess.Popen | None = None
             self.cancelled = False
             self.q: queue.Queue = queue.Queue()
@@ -371,7 +374,8 @@ def run_gui(workdir: Path) -> None:
             self.view_elev = tk.DoubleVar(value=VIEW_ELEV)
             self.show_outline = tk.BooleanVar(value=True)
             self._view_slider(view, 0, "Gira la vista", self.view_lon, -180, 180, VIEW_LON)
-            self._view_slider(view, 1, "Dall'alto", self.view_elev, 0, 60, VIEW_ELEV)
+            self._view_slider(view, 1, "Inclina la vista", self.view_elev, -60, 60,
+                              VIEW_ELEV)
             ttk.Button(view, text="Vista iniziale", command=self.reset_view).grid(
                 row=0, column=3, sticky="ew")
             ttk.Checkbutton(view, text="Contorno foto", variable=self.show_outline,
@@ -573,7 +577,7 @@ def run_gui(workdir: Path) -> None:
                 if abs(var.get() - home) < VIEW_SNAP:
                     var.set(home)
                 shown.set(f"{var.get():+.0f}°" if lo < 0 else f"{var.get():.0f}°")
-                self.schedule_preview(30)
+                self.schedule_preview(1, throttle=True)
 
             sc = ttk.Scale(parent, from_=lo, to=hi, variable=var, command=moved)
             sc.grid(row=row, column=1, sticky="ew", padx=6)
@@ -803,8 +807,13 @@ def run_gui(workdir: Path) -> None:
             self.status.set(f"Impostazioni «{name}» eliminate.")
 
         # ------------------------------------------------------------ preview
-        def schedule_preview(self, delay: int = 80) -> None:
+        def schedule_preview(self, delay: int = 80, throttle: bool = False) -> None:
+            """Redraw after `delay` ms. Parameters debounce (typing "80" doesn't
+            draw "8" first); view sliders throttle: a frame as soon as the
+            previous one is done, also while the mouse keeps moving."""
             if self._pending is not None:
+                if throttle:
+                    return
                 self.root.after_cancel(self._pending)
             self._pending = self.root.after(delay, self.update_preview)
 
@@ -814,16 +823,19 @@ def run_gui(workdir: Path) -> None:
                 cfg, cap = self.configs()
                 b = self.brightness()
                 if b is None:
-                    b = np.ones((2, 2), dtype=np.float32)
-                img, info = render(b, cfg, cap, size=self.size,
-                                   view_lon=cfg.lon_center + self.view_lon.get(),
-                                   view_elev=self.view_elev.get(),
-                                   outline=self.show_outline.get())
+                    b = no_photo
+                img, info = self.renderer.render(
+                    b, cfg, cap, size=self.size,
+                    view_lon=cfg.lon_center + self.view_lon.get(),
+                    view_elev=self.view_elev.get(), outline=self.show_outline.get())
             except ValueError as e:
                 self.warn.set(f"⚠ {e}")
                 return
-            self._tkimg = ImageTk.PhotoImage(img)
-            self.preview.configure(image=self._tkimg)
+            if self._tkimg is None:
+                self._tkimg = ImageTk.PhotoImage(img)
+                self.preview.configure(image=self._tkimg)
+            else:
+                self._tkimg.paste(img)  # same Tk image, no re-creation
             eff = info.cfg
             parts = [f"Foto: {eff.lat_min:.0f}° … {eff.lat_max:.0f}°, larghezza "
                      f"{eff.lon_span:.0f}° × {eff.faces} copie"]
