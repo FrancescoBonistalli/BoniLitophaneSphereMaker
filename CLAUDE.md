@@ -64,12 +64,41 @@ Output format: binary **STL**.
 
 ## Open topics / roadmap
 
-- **Light fitting (to be studied)**: the top/bottom opening, neck, collar or
-  thread depend on which LED lights are available on the market.
-  Currently only plain circular holes. See `docs/light-fitting.md`.
-- Hanger loop / cap for the Christmas-ball hook.
+- **Light fitting (prototype in FreeCAD, awaiting test print)**: see
+  "Light cap prototype" below. Next step after a good print: port it to
+  Python (manifold3d) as a post-processing step on the lithophane mesh, CLI
+  option like `--light-cap`, lid exported as a separate STL, watertight tests.
+  Background: `docs/light-fitting.md`. The lid hole + light cord replace a
+  separate hanger loop for now.
 - Optional cos(latitude) compensation for the equirectangular stretch near poles.
 - Smooth blend between image area and base thickness.
 - Optional non-linear brightness -> thickness curve (light transmission is
   roughly exponential in thickness, not linear).
 - Preview (render or small web UI, e.g. Gradio) — later.
+
+## Light cap prototype (`cad/`)
+
+Target light: small battery LED (CR2032) with a pull-cord switch tab opposite
+the LED, flat body 12 mm thick; measured sketch in `cad/lucina_quote.FCStd`
+(spreadsheet "Note" + dimensioned sketches — the user's measurements, read them,
+don't overwrite). `cad/lucina.FCStd` also holds user objects: don't overwrite.
+
+Design (80 mm ball): planar cut at the top (outer cut diameter 40 mm); integral
+cap = threaded disc flush with the cut edge, flat 2 mm inner base at the junction
+height, housing hanging inside with the LED poking out of its bottom; separate
+thin screw lid with a hole for the cord, which is also the hanger. Ball + cap
+print as one piece, upside down (cap on the bed). Thread: pitch 2, depth 0.8,
+45 deg flanks, radial clearance 0.3.
+
+`cad/genera_tappo_prototipo.py` is a FreeCAD script (needs FreeCAD's own Python —
+`uv run`/plain python can't import `FreeCAD`, `Part`, ...). FreeCAD is a flatpak;
+the repo must be under $HOME (flatpak can't see /tmp). Run from the repo root:
+
+    flatpak run --command=FreeCADCmd org.freecad.FreeCAD cad/genera_tappo_prototipo.py | tr '\r\t' '\n\n' | grep RES
+
+It rebuilds `cad/tappo_prototipo.FCStd` from scratch (parameters in the script's
+`inputs` list → spreadsheet "Parametri", all geometry expression-driven), prints
+`RES` checks (valid solids, volumes, zero interferences) and writes
+`output/prova_calotta.stl` + `output/prova_coperchio.stl` (assembled
+orientation — flip in the slicer). To view: `flatpak run org.freecad.FreeCAD
+cad/tappo_prototipo.FCStd` (File → Revert after a headless rebuild).
