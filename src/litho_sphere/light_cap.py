@@ -23,7 +23,6 @@ wall at a radius measured on the actual wall, so relief there is fine.
 from __future__ import annotations
 
 import math
-import re
 from dataclasses import dataclass, fields
 from importlib.resources import files
 
@@ -31,7 +30,7 @@ import manifold3d as mf
 import numpy as np
 import trimesh
 
-from litho_sphere.config import load_defaults
+from litho_sphere.config import load_defaults, toml_comments
 
 CAP_DEFAULTS_FILE = files("litho_sphere") / "cap_defaults.toml"
 _D = load_defaults(CAP_DEFAULTS_FILE)
@@ -39,12 +38,7 @@ _D = load_defaults(CAP_DEFAULTS_FILE)
 
 def cap_help() -> dict[str, str]:
     """Inline comment of each key in cap_defaults.toml (CLI help text)."""
-    out = {}
-    for line in CAP_DEFAULTS_FILE.read_text(encoding="utf-8").splitlines():
-        m = re.match(r"\s*(\w+)\s*=\s*[^#]+#\s*(.+)", line)
-        if m:
-            out[m.group(1)] = m.group(2).strip()
-    return out
+    return toml_comments(CAP_DEFAULTS_FILE)
 
 
 @dataclass

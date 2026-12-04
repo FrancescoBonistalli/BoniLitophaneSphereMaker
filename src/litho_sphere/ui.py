@@ -1,0 +1,931 @@
+"""Desktop GUI (Tkinter): `litho-ui`.
+
+Left: live preview of the ball (photo + light cap, preview.py), redrawn on
+every parameter change. Right: photo (from photos/), parameters (defaults
+from defaults.toml / cap_defaults.toml), and Generate, which runs the same
+commands as the CLI (litho-sphere, litho-cap, litho-lid) one after the other
+in a subprocess, with their output in the log. Files go to output/.
+
+Named settings ("Impostazioni"): every parameter + the cap options saved as
+presets/<name>.toml in the work folder, to reuse them for other balls.
+
+`litho-ui --install-desktop` / `--uninstall-desktop`: applications-menu
+entry (desktop.py). Labels are in Italian (the user's language).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import queue
+import subprocess
+import sys
+import threading
+import traceback
+from dataclasses import dataclass, fields
+from pathlib import Path
+
+from litho_sphere.config import SphereConfig, load_defaults
+from litho_sphere.light_cap import CAP_DEFAULTS_FILE, LID_ONLY, LID_SHARED, CapConfig
+
+WM_CLASS = "litho-sphere"  # Tk window class: the menu entry matches "Litho-sphere"
+VIEW_LON, VIEW_ELEV = 0.0, 15.0  # start view: front face, a bit from above (deg)
+VIEW_SNAP = 4.0  # view sliders snap to the start view within this (deg)
+PRESETS_DIR = "presets"  # named settings, in the work folder
+PRESET_OPTIONS = ("use_cap", "flip", "keep_ball")  # GUI checkboxes saved with a preset
+PHOTO_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".gif"}
+
+
+@dataclass
+class Spec:
+    """One parameter in the form."""
+
+    name: str
+    label: str
+    hint: str
+    kind: str = "float"  # float | int | choice | bool
+    rng: tuple[float, float, float] = (0.0, 100.0, 0.1)  # from, to, step
+    choices: tuple[str, ...] = ()
+    slider: bool = False
+
+
+SPHERE_SECTIONS: list[tuple[str, list[Spec]]] = [
+    ("Palla", [
+        Spec("diameter", "Diametro (mm)", "Diametro esterno della palla liscia.",
+             rng=(30, 150, 1)),
+        Spec("base_thickness", "Parete liscia (mm)",
+             "Spessore della palla fuori dalla foto; il rilievo parte da qui.",
+             rng=(0.4, 5, 0.1)),
+        Spec("min_thickness", "Spessore bianco (mm)",
+             "Parete dove la foto è bianca: più sottile = più luce.", rng=(0.2, 5, 0.1)),
+        Spec("max_thickness", "Spessore nero (mm)",
+             "Parete dove la foto è nera: più spessa = meno luce.", rng=(0.4, 6, 0.1)),
+        Spec("relief_side", "Rilievo", "outer = rilievo fuori, liscia dentro; "
+             "inner = liscia fuori, rilievo dentro.", kind="choice",
+             choices=("outer", "inner")),
+    ]),
+    ("Posizione della foto", [
+        Spec("lat_max", "Bordo alto (°)", "Latitudine del bordo alto della foto "
+             "(90 = polo in alto). Sopra ~55° la copre il tappo.", rng=(-89, 90, 1),
+             slider=True),
+        Spec("lat_min", "Bordo basso (°)", "Latitudine del bordo basso della foto "
+             "(-90 = polo in basso).", rng=(-90, 89, 1), slider=True),
+        Spec("faces", "Copie intorno", "Quante copie della foto intorno alla palla "
+             "(2 = davanti e dietro).", kind="int", rng=(1, 8, 1)),
+        Spec("lon_span", "Larghezza (°)", "Larghezza della foto su ogni copia, al massimo "
+             "360 / copie.", rng=(1, 360, 1), slider=True),
+        Spec("lon_center", "Rotazione (°)", "Dove sta il centro della prima copia.",
+             rng=(-180, 180, 1), slider=True),
+        Spec("fit", "Adatta", "crop = riempie l'area tagliando i bordi; stretch = "
+             "riempie deformando; contain = foto intera, bianco intorno.",
+             kind="choice", choices=("crop", "stretch", "contain")),
+        Spec("zoom", "Zoom", "Ingrandisce il centro della foto (1.5 = 150%): toglie i "
+             "bordi, stessa dimensione sulla palla.", rng=(1, 4, 0.05), slider=True),
+    ]),
+    ("Tono", [
+        Spec("gamma", "Gamma", "< 1 schiarisce, > 1 scurisce.", rng=(0.2, 3, 0.05)),
+        Spec("contrast", "Contrasto", "> 1 più contrasto, < 1 meno.", rng=(0.2, 3, 0.05)),
+        Spec("invert", "Negativo", "Inverte chiari e scuri.", kind="bool"),
+    ]),
+    ("Mesh", [
+        Spec("resolution", "Risoluzione (mm)", "Distanza tra i vertici sulla foto: più "
+             "piccola = più dettaglio, file più grande (0.1 ≈ 3.6 M triangoli).",
+             rng=(0.05, 1, 0.05)),
+        Spec("smooth_resolution", "Risoluzione liscia (mm)", "Lato dei triangoli fuori "
+             "dalla foto; 0 = automatica (4 × risoluzione).", rng=(0, 3, 0.1)),
+    ]),
+]
+
+_CAP_LABELS = {
+    "cut_diameter": ("Diametro taglio (mm)", "Diametro del taglio in cima = diametro "
+                     "del coperchio."),
+    "led_diameter": ("Diametro LED", "Diametro del LED della lucina."),
+    "led_height": ("Sporgenza LED", "Quanto sporge il LED sotto la parte piatta."),
+    "flat_width": ("Larghezza parte piatta", "Larghezza della parte piatta intorno al LED."),
+    "taper_height": ("Altezza raccordo", "Altezza della parte che si allarga dalla parte "
+                     "piatta al corpo."),
+    "body_width": ("Larghezza corpo", "Larghezza massima del corpo della lucina."),
+    "body_height": ("Altezza corpo", "Altezza del corpo, dalla parte piatta alla spalla."),
+    "neck_diameter": ("Diametro collo", "Collo sopra la spalla (linguetta e cordino)."),
+    "light_thickness": ("Spessore lucina", "Spessore costante della lucina (piatta)."),
+    "cap_height": ("Altezza disco filettato", "Disco filettato sopra il taglio."),
+    "light_clearance": ("Gioco lucina", "Gioco tra lucina e alloggio, per lato."),
+    "housing_wall": ("Parete alloggio", "Parete dell'alloggio."),
+    "housing_floor": ("Fondo alloggio", "Fondo dell'alloggio, sotto la parte piatta."),
+    "led_hole_clearance": ("Gioco foro LED", "Gioco radiale del foro da cui esce il LED."),
+    "base_thickness_cap": ("Base interna", "Base piatta sotto il taglio che unisce "
+                           "alloggio, tappo e parete."),
+    "thread_pitch": ("Passo filetto", "Passo del filetto."),
+    "thread_depth": ("Profondità filetto", "Profondità del filetto (fianchi a 45°)."),
+    "thread_root": ("Filetto alla base", "Larghezza del filetto alla base."),
+    "thread_tip": ("Filetto in cima", "Larghezza del filetto in cima."),
+    "thread_clearance": ("Gioco filetto", "Gioco radiale tra filetto del tappo e del "
+                         "coperchio."),
+    "lid_thickness": ("Piatto coperchio", "Spessore del piatto del coperchio."),
+    "lid_wall": ("Parete coperchio", "Parete della gonna del coperchio."),
+    "axial_clearance": ("Gioco assiale", "Gioco tra gonna del coperchio e piano di taglio."),
+    "neck_hole_diameter": ("Foro collo", "Foro del coperchio per collo e cordino "
+                           "(prova 1: stretto apposta)."),
+    "lid_fillet": ("Raccordo coperchio", "Raccordo sul bordo esterno del piatto (lato "
+                   "piano di stampa, contro l'elephant foot); 0 = nessuno."),
+}
+_CAP_SECTION_TITLES = {"cut": "Taglio", "light": "Lucina (misure)", "cap": "Tappo e alloggio",
+                       "thread": "Filetto", "lid": "Coperchio (uguale per tutte le palle)"}
+
+
+def cap_sections() -> list[tuple[str, list[Spec]]]:
+    """CapConfig fields grouped like cap_defaults.toml."""
+    import tomllib
+
+    data = tomllib.loads(CAP_DEFAULTS_FILE.read_text(encoding="utf-8"))
+    out = []
+    for sec, keys in data.items():
+        specs = [Spec(k, *_CAP_LABELS[k], rng=(0, 60, 0.1)) for k in keys]
+        out.append((_CAP_SECTION_TITLES.get(sec, sec), specs))
+    return out
+
+
+# ---------------------------------------------------------------- commands
+def _py(module: str, func: str) -> list[str]:
+    return [sys.executable, "-c", f"import sys; from {module} import {func}; sys.exit({func}())"]
+
+
+def _opts(values: dict, defaults: dict) -> list[str]:
+    """--options for the values that differ from the defaults."""
+    out: list[str] = []
+    for k, v in values.items():
+        if v == defaults[k]:
+            continue
+        opt = "--" + k.replace("_", "-")
+        if isinstance(v, bool):
+            out += [opt] if v else []
+        else:
+            out += [opt, f"{v:g}" if isinstance(v, float) else str(v)]
+    return out
+
+
+@dataclass
+class Job:
+    title: str
+    argv: list[str]
+    output: Path
+
+
+def build_jobs(photo: Path, name: str, sphere: dict, cap: dict | None, flip: bool,
+               out_dir: Path) -> list[Job]:
+    """The CLI commands Generate runs: ball, then (with the cap) cap and lid.
+    The lid goes to out_dir/lid.stl, or <name>_lid.stl if its parameters
+    differ from the defaults."""
+    ball = out_dir / f"{name}.stl"
+    jobs = [Job("Palla", _py("litho_sphere.cli", "main") + [str(photo), "-o", str(ball)]
+                + _opts(sphere, load_defaults()), ball)]
+    if cap is None:
+        return jobs
+    d = {f.name: getattr(CapConfig(), f.name) for f in fields(CapConfig)}
+    capped = out_dir / f"{name}_cap.stl"
+    jobs.append(Job("Tappo", _py("litho_sphere.cap_cli", "main")
+                    + [str(ball), "-o", str(capped)] + (["--flip"] if flip else [])
+                    + _opts({k: v for k, v in cap.items() if k not in LID_ONLY}, d), capped))
+    lid_vals = {k: v for k, v in cap.items() if k in LID_ONLY or k in LID_SHARED}
+    lid_opts = _opts(lid_vals, d)
+    lid = out_dir / ("lid.stl" if not lid_opts else f"{name}_lid.stl")
+    jobs.append(Job("Coperchio", _py("litho_sphere.cap_cli", "lid_main")
+                    + ["-o", str(lid)] + lid_opts, lid))
+    return jobs
+
+
+def list_photos(folder: Path) -> list[Path]:
+    if not folder.is_dir():
+        return []
+    return sorted((p for p in folder.iterdir() if p.suffix.lower() in PHOTO_EXT),
+                  key=lambda p: p.name.lower())
+
+
+# ---------------------------------------------------------------- presets
+def preset_path(folder: Path, name: str) -> Path:
+    """File of the named settings `name`; ValueError for an unusable name."""
+    name = name.strip()
+    if not name:
+        raise ValueError("serve un nome")
+    if "/" in name or "\\" in name or name.startswith("."):
+        raise ValueError("il nome non può contenere «/» o «\\» né iniziare con «.»")
+    return folder / f"{name}.toml"
+
+
+def list_presets(folder: Path) -> list[str]:
+    if not folder.is_dir():
+        return []
+    return sorted((p.stem for p in folder.glob("*.toml")), key=str.lower)
+
+
+def _toml_value(v) -> str:
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return repr(v)
+    return json.dumps(str(v), ensure_ascii=False)  # a valid TOML basic string
+
+
+def save_preset(path: Path, sphere: dict, cap: dict, options: dict) -> None:
+    """Write the settings as TOML: [sphere] / [cap] = SphereConfig / CapConfig
+    fields (all of them, so a preset doesn't change if the defaults do),
+    [options] = the GUI checkboxes."""
+    lines = [f"# Litho Sphere settings ({path.stem}), written by litho-ui."]
+    for sec, values in (("sphere", sphere), ("cap", cap), ("options", options)):
+        lines += ["", f"[{sec}]"] + [f"{k} = {_toml_value(v)}" for k, v in values.items()]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def load_preset(path: Path) -> dict[str, dict]:
+    """{"sphere": {...}, "cap": {...}, "options": {...}} (missing sections empty).
+    ValueError if the file is not valid TOML."""
+    import tomllib
+
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as e:
+        raise ValueError(f"{path.name}: file non valido ({e})") from None
+    return {sec: dict(data.get(sec, {})) for sec in ("sphere", "cap", "options")}
+
+
+# ---------------------------------------------------------------- GUI
+def run_gui(workdir: Path) -> None:
+    import tkinter as tk
+    from tkinter import filedialog, messagebox, simpledialog, ttk
+
+    import numpy as np
+    from PIL import ImageTk
+
+    from litho_sphere.image import load_grayscale
+    from litho_sphere.preview import icon, render, shrink
+
+    class Param:
+        def __init__(self, spec: Spec, default) -> None:
+            self.spec, self.default = spec, default
+            if spec.kind == "bool":
+                self.var: tk.Variable = tk.BooleanVar(value=bool(default))
+            else:
+                self.var = tk.StringVar(value=self.fmt(default))
+
+        @staticmethod
+        def fmt(v) -> str:
+            return f"{v:g}" if isinstance(v, float) else str(v)
+
+        def get(self):
+            s, v = self.spec, self.var.get()
+            if s.kind == "bool":
+                return bool(v)
+            if s.kind == "choice":
+                return v
+            try:
+                x = float(str(v).replace(",", "."))
+            except ValueError:
+                raise ValueError(f"{s.label}: «{v}» non è un numero") from None
+            if s.kind == "int":
+                if x != int(x):
+                    raise ValueError(f"{s.label}: serve un numero intero")
+                return int(x)
+            return x
+
+        def reset(self) -> None:
+            self.var.set(self.default if self.spec.kind == "bool" else self.fmt(self.default))
+
+    class ScrollFrame(ttk.Frame):
+        """A vertically scrollable frame (mouse wheel while the pointer is on it)."""
+
+        def __init__(self, parent) -> None:
+            super().__init__(parent)
+            self.canvas = tk.Canvas(self, highlightthickness=0, borderwidth=0)
+            bar = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
+            self.inner = ttk.Frame(self.canvas)
+            self.inner.bind("<Configure>", lambda e: self.canvas.configure(
+                scrollregion=self.canvas.bbox("all")))
+            win = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
+            self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(
+                win, width=e.width))
+            self.canvas.configure(yscrollcommand=bar.set)
+            self.canvas.pack(side="left", fill="both", expand=True)
+            bar.pack(side="right", fill="y")
+            self.bind("<Enter>", self._bind_wheel)
+            self.bind("<Leave>", self._unbind_wheel)
+
+        def _wheel(self, event) -> None:
+            if event.num == 4 or getattr(event, "delta", 0) > 0:
+                self.canvas.yview_scroll(-2, "units")
+            else:
+                self.canvas.yview_scroll(2, "units")
+
+        def _bind_wheel(self, _e) -> None:
+            for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+                self.bind_all(seq, self._wheel)
+
+        def _unbind_wheel(self, _e) -> None:
+            for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+                self.unbind_all(seq)
+
+    class App:
+        def __init__(self, root: tk.Tk) -> None:
+            self.root = root
+            self.workdir = workdir
+            self.photos_dir = workdir / "photos"
+            self.out_dir = workdir / "output"
+            self.presets_dir = workdir / PRESETS_DIR
+            self.params: dict[str, Param] = {}
+            self.cap_params: dict[str, Param] = {}
+            self._photo_cache: dict[Path, np.ndarray] = {}
+            self._pending = None
+            self._tkimg = None
+            self.proc: subprocess.Popen | None = None
+            self.cancelled = False
+            self.q: queue.Queue = queue.Queue()
+
+            root.title("Litho Sphere — palline litofania")
+            self._icon = ImageTk.PhotoImage(icon(64))
+            root.iconphoto(True, self._icon)
+            self.size = max(360, min(640, root.winfo_screenheight() - 260))
+            self._build()
+            self.refresh_photos()
+            self.schedule_preview()
+            root.protocol("WM_DELETE_WINDOW", self.on_close)
+            root.after(100, self._poll)
+
+        # ------------------------------------------------------------ layout
+        def _build(self) -> None:
+            root = self.root
+            self.hint = tk.StringVar(value="Passa sopra un parametro per la spiegazione.")
+            main = ttk.Frame(root, padding=8)
+            main.pack(fill="both", expand=True)
+            left = ttk.Frame(main)
+            left.pack(side="left", fill="y")
+            right = ttk.Frame(main, padding=(10, 0, 0, 0))
+            right.pack(side="left", fill="both", expand=True)
+
+            # Left: preview + view controls + info.
+            self.preview = ttk.Label(left, anchor="center")
+            self.preview.pack()
+            view = ttk.Frame(left)
+            view.pack(fill="x", pady=(6, 0))
+            self.view_lon = tk.DoubleVar(value=VIEW_LON)
+            self.view_elev = tk.DoubleVar(value=VIEW_ELEV)
+            self.show_outline = tk.BooleanVar(value=True)
+            self._view_slider(view, 0, "Gira la vista", self.view_lon, -180, 180, VIEW_LON)
+            self._view_slider(view, 1, "Dall'alto", self.view_elev, 0, 60, VIEW_ELEV)
+            ttk.Button(view, text="Vista iniziale", command=self.reset_view).grid(
+                row=0, column=3, sticky="ew")
+            ttk.Checkbutton(view, text="Contorno foto", variable=self.show_outline,
+                            command=self.schedule_preview).grid(row=1, column=3, sticky="w")
+            view.columnconfigure(1, weight=1)
+            self.info = tk.StringVar()
+            self.warn = tk.StringVar()
+            ttk.Label(left, textvariable=self.info, wraplength=self.size,
+                      justify="left").pack(fill="x", pady=(6, 0))
+            ttk.Label(left, textvariable=self.warn, wraplength=self.size, justify="left",
+                      foreground="#c25a00").pack(fill="x")
+            ttk.Label(left, text="Blu: bordo della foto. Scuro sotto il coperchio: "
+                      "la base interna del tappo, lì non passa luce (arancione se c'è "
+                      "foto).", wraplength=self.size, foreground="#666",
+                      justify="left").pack(fill="x", pady=(4, 0))
+
+            # Right: named settings + photo chooser.
+            top = ttk.Frame(right)
+            top.pack(fill="x")
+            ttk.Label(top, text="Impostazioni").grid(row=0, column=0, sticky="w",
+                                                     padx=(0, 4), pady=(0, 4))
+            self.preset_var = tk.StringVar()
+            self.preset_box = ttk.Combobox(top, textvariable=self.preset_var,
+                                           state="readonly")
+            self.preset_box.grid(row=0, column=1, sticky="ew", padx=4, pady=(0, 4))
+            self.preset_box.bind("<<ComboboxSelected>>", lambda e: self.load_preset())
+            ttk.Button(top, text="Salva…", command=self.save_preset).grid(
+                row=0, column=2, pady=(0, 4))
+            ttk.Button(top, text="Elimina", command=self.delete_preset).grid(
+                row=0, column=3, padx=(4, 0), pady=(0, 4))
+            for w in top.grid_slaves(row=0):
+                w.bind("<Enter>", lambda e: self.hint.set(
+                    "Impostazioni: salva con un nome tutti i parametri (palla, foto, tappo) "
+                    f"in {PRESETS_DIR}/ per riusarli con altre palle; sceglile dall'elenco "
+                    "per ricaricarle. La foto non fa parte delle impostazioni."))
+            self.refresh_presets()
+            ttk.Label(top, text="Foto").grid(row=1, column=0, sticky="w")
+            self.photo_var = tk.StringVar()
+            self.photo_box = ttk.Combobox(top, textvariable=self.photo_var, width=34)
+            self.photo_box.grid(row=1, column=1, sticky="ew", padx=4)
+            self.photo_box.bind("<<ComboboxSelected>>", lambda e: self.on_photo())
+            ttk.Button(top, text="Sfoglia…", command=self.browse).grid(row=1, column=2)
+            ttk.Button(top, text="↻", width=3, command=self.refresh_photos).grid(
+                row=1, column=3, padx=(4, 0))
+            top.columnconfigure(1, weight=1)
+            self.photo_info = tk.StringVar()
+            ttk.Label(right, textvariable=self.photo_info, foreground="#666").pack(
+                anchor="w")
+
+            nb = ttk.Notebook(right)
+            nb.pack(fill="both", expand=True, pady=(6, 6))
+            d = SphereConfig()
+            raw = load_defaults()
+            for title, secs in (("Palla e foto", SPHERE_SECTIONS[:2]),
+                                ("Tono e mesh", SPHERE_SECTIONS[2:])):
+                page = ScrollFrame(nb)
+                nb.add(page, text=title)
+                for sec, specs in secs:
+                    self._section(page.inner, sec, specs,
+                                  {s.name: raw.get(s.name, getattr(d, s.name)) for s in specs},
+                                  self.params)
+                if title == "Palla e foto":
+                    row = ttk.Frame(page.inner)
+                    row.pack(fill="x", padx=6, pady=(0, 6))
+                    ttk.Button(row, text="Larghezza senza ritaglio",
+                               command=self.no_crop_width).pack(side="left")
+                    ttk.Button(row, text="Valori predefiniti",
+                               command=self.reset).pack(side="right")
+            page = ScrollFrame(nb)
+            nb.add(page, text="Tappo luce")
+            self.use_cap = tk.BooleanVar(value=True)
+            self.flip = tk.BooleanVar(value=True)
+            ttk.Checkbutton(page.inner, text="Aggiungi il tappo per la lucina (+ coperchio)",
+                            variable=self.use_cap, command=self.schedule_preview).pack(
+                anchor="w", padx=6, pady=(6, 0))
+            ttk.Checkbutton(page.inner, text="Salva capovolta, pronta da stampare "
+                            "(tappo sul piatto)", variable=self.flip).pack(
+                anchor="w", padx=6, pady=(0, 4))
+            cd = CapConfig()
+            for sec, specs in cap_sections():
+                self._section(page.inner, sec, specs,
+                              {s.name: getattr(cd, s.name) for s in specs}, self.cap_params)
+
+            ttk.Label(right, textvariable=self.hint, wraplength=520, foreground="#444",
+                      justify="left").pack(fill="x")
+
+            # Generate.
+            gen = ttk.LabelFrame(right, text="Genera", padding=6)
+            gen.pack(fill="x", pady=(6, 0))
+            ttk.Label(gen, text="Nome file").grid(row=0, column=0, sticky="w")
+            self.name_var = tk.StringVar()
+            ttk.Entry(gen, textvariable=self.name_var).grid(row=0, column=1, sticky="ew",
+                                                            padx=4)
+            self.keep_ball = tk.BooleanVar(value=False)
+            ttk.Checkbutton(gen, text="Tieni anche la palla senza tappo",
+                            variable=self.keep_ball).grid(row=1, column=0, columnspan=2,
+                                                          sticky="w")
+            self.gen_btn = ttk.Button(gen, text="Genera", command=self.generate)
+            self.gen_btn.grid(row=0, column=2, padx=(4, 0))
+            self.stop_btn = ttk.Button(gen, text="Annulla", command=self.cancel,
+                                       state="disabled")
+            self.stop_btn.grid(row=0, column=3, padx=(4, 0))
+            ttk.Button(gen, text="Apri output", command=self.open_output).grid(
+                row=1, column=2, columnspan=2, sticky="ew", padx=(4, 0))
+            gen.columnconfigure(1, weight=1)
+            self.progress = ttk.Progressbar(gen, mode="indeterminate")
+            self.progress.grid(row=2, column=0, columnspan=4, sticky="ew", pady=(6, 0))
+            self.status = tk.StringVar(value=f"Cartella di lavoro: {self.workdir}")
+            ttk.Label(gen, textvariable=self.status, wraplength=520, justify="left").grid(
+                row=3, column=0, columnspan=4, sticky="w")
+            logf = ttk.Frame(gen)
+            logf.grid(row=4, column=0, columnspan=4, sticky="nsew", pady=(4, 0))
+            self.log = tk.Text(logf, height=9, width=64, wrap="none",
+                               font=("TkFixedFont", 9), state="disabled")
+            sb = ttk.Scrollbar(logf, orient="vertical", command=self.log.yview)
+            self.log.configure(yscrollcommand=sb.set)
+            self.log.pack(side="left", fill="both", expand=True)
+            sb.pack(side="right", fill="y")
+
+        def _view_slider(self, parent, row: int, label: str, var: tk.DoubleVar,
+                         lo: float, hi: float, home: float) -> None:
+            """View slider with its value, a snap to the start position (within
+            VIEW_SNAP degrees) and double click = back to it."""
+            ttk.Label(parent, text=label).grid(row=row, column=0, sticky="w")
+            shown = tk.StringVar()
+
+            def moved(_v=None) -> None:
+                if abs(var.get() - home) < VIEW_SNAP:
+                    var.set(home)
+                shown.set(f"{var.get():+.0f}°" if lo < 0 else f"{var.get():.0f}°")
+                self.schedule_preview(30)
+
+            sc = ttk.Scale(parent, from_=lo, to=hi, variable=var, command=moved)
+            sc.grid(row=row, column=1, sticky="ew", padx=6)
+            sc.bind("<Double-Button-1>", lambda e: self.root.after_idle(
+                lambda: (var.set(home), moved())))
+            ttk.Label(parent, textvariable=shown, width=5, anchor="e").grid(
+                row=row, column=2, padx=(0, 6))
+            self._view_refresh = [*getattr(self, "_view_refresh", []), moved]
+            moved()
+
+        def reset_view(self) -> None:
+            self.view_lon.set(VIEW_LON)
+            self.view_elev.set(VIEW_ELEV)
+            for f in self._view_refresh:
+                f()
+
+        def _section(self, parent, title: str, specs: list[Spec], defaults: dict,
+                     store: dict[str, Param]) -> None:
+            box = ttk.LabelFrame(parent, text=title, padding=(6, 2))
+            box.pack(fill="x", padx=6, pady=4)
+            box.columnconfigure(2, weight=1)
+            for i, s in enumerate(specs):
+                p = Param(s, defaults[s.name])
+                store[s.name] = p
+                lab = ttk.Label(box, text=s.label)
+                lab.grid(row=i, column=0, sticky="w", pady=1)
+                if s.kind == "bool":
+                    w = ttk.Checkbutton(box, variable=p.var)
+                elif s.kind == "choice":
+                    w = ttk.Combobox(box, textvariable=p.var, values=s.choices, width=9,
+                                     state="readonly")
+                else:
+                    lo, hi, step = s.rng
+                    w = ttk.Spinbox(box, textvariable=p.var, from_=lo, to=hi, increment=step,
+                                    width=8)
+                w.grid(row=i, column=1, sticky="w", padx=4)
+                if s.slider:
+                    self._slider(box, p).grid(row=i, column=2, sticky="ew")
+                for widget in (lab, w):
+                    widget.bind("<Enter>", lambda e, s=s: self.hint.set(f"{s.label}: {s.hint}"))
+                p.var.trace_add("write", lambda *a: self.schedule_preview())
+
+        def _slider(self, parent, p: Param):
+            lo, hi, step = p.spec.rng
+            sc = ttk.Scale(parent, from_=lo, to=hi)
+            busy = [False]
+
+            def from_scale(v) -> None:
+                if busy[0]:
+                    return
+                x = round(float(v) / step) * step
+                busy[0] = True
+                p.var.set(Param.fmt(round(x, 6)))
+                busy[0] = False
+
+            def from_var(*_a) -> None:
+                if busy[0]:
+                    return
+                try:
+                    busy[0] = True
+                    sc.set(float(str(p.var.get()).replace(",", ".")))
+                except ValueError:
+                    pass
+                finally:
+                    busy[0] = False
+
+            sc.configure(command=from_scale)
+            p.var.trace_add("write", from_var)
+            from_var()
+            return sc
+
+        # ------------------------------------------------------------ photo
+        def refresh_photos(self) -> None:
+            photos = list_photos(self.photos_dir)
+            self.photo_box["values"] = [p.name for p in photos]
+            if not self.photo_var.get() and photos:
+                self.photo_var.set(photos[0].name)
+                self.on_photo()
+            elif not photos:
+                self.photo_info.set(f"Nessuna foto in {self.photos_dir}: usa Sfoglia…")
+
+        def photo_path(self) -> Path | None:
+            v = self.photo_var.get().strip()
+            if not v:
+                return None
+            p = Path(v)
+            return p if p.is_absolute() else self.photos_dir / p
+
+        def browse(self) -> None:
+            f = filedialog.askopenfilename(
+                title="Scegli una foto", initialdir=self.photos_dir if
+                self.photos_dir.is_dir() else self.workdir,
+                filetypes=[("Immagini", " ".join("*" + e for e in sorted(PHOTO_EXT))),
+                           ("Tutti i file", "*")])
+            if f:
+                p = Path(f)
+                self.photo_var.set(p.name if p.parent == self.photos_dir else str(p))
+                self.on_photo()
+
+        def on_photo(self) -> None:
+            p = self.photo_path()
+            if p is not None:
+                self.name_var.set(p.stem)
+            self.schedule_preview()
+
+        def brightness(self):
+            p = self.photo_path()
+            if p is None:
+                return None
+            if p not in self._photo_cache:
+                if not p.is_file():
+                    raise ValueError(f"foto non trovata: {p}")
+                full = load_grayscale(p)
+                self._photo_cache[p] = shrink(full)
+                self.photo_info.set(f"{p.name}: {full.shape[1]} × {full.shape[0]} px")
+            return self._photo_cache[p]
+
+        # ------------------------------------------------------------ values
+        def sphere_values(self) -> dict:
+            return {k: p.get() for k, p in self.params.items()}
+
+        def cap_values(self) -> dict | None:
+            if not self.use_cap.get():
+                return None
+            return {k: p.get() for k, p in self.cap_params.items()}
+
+        def configs(self) -> tuple[SphereConfig, CapConfig | None]:
+            cap = self.cap_values()
+            return SphereConfig(**self.sphere_values()), (CapConfig(**cap) if cap else None)
+
+        def reset(self) -> None:
+            for p in self.params.values():
+                p.reset()
+
+        def no_crop_width(self) -> None:
+            try:
+                b = self.brightness()
+                cfg = SphereConfig(**{**self.sphere_values(), "lon_span": 1.0})
+            except ValueError as e:
+                self.warn.set(str(e))
+                return
+            if b is None:
+                return
+            h, w = b.shape
+            span = (cfg.lat_max - cfg.lat_min) * w / h
+            if span > cfg.sector:
+                self.hint.set(f"Senza ritaglio servirebbero {span:.0f}°, ma con "
+                              f"{cfg.faces} copie il massimo è {cfg.sector:g}°: abbassa le "
+                              "copie o l'altezza della foto, o usa Adatta = contain.")
+                span = cfg.sector
+            self.params["lon_span"].var.set(f"{round(span, 1):g}")
+
+        # ------------------------------------------------------------ presets
+        def options(self) -> dict:
+            return {k: getattr(self, k).get() for k in PRESET_OPTIONS}
+
+        def refresh_presets(self) -> None:
+            self.preset_box["values"] = list_presets(self.presets_dir)
+
+        def save_preset(self) -> None:
+            try:
+                sphere = self.sphere_values()
+                cap = {k: p.get() for k, p in self.cap_params.items()}
+                SphereConfig(**sphere)
+                CapConfig(**cap)
+            except ValueError as e:
+                messagebox.showerror("Parametri non validi", str(e))
+                return
+            name = simpledialog.askstring(
+                "Salva impostazioni", "Nome delle impostazioni (es. «palla 80 due foto»):",
+                initialvalue=self.preset_var.get(), parent=self.root)
+            if name is None:
+                return
+            try:
+                path = preset_path(self.presets_dir, name)
+            except ValueError as e:
+                messagebox.showerror("Nome", str(e))
+                return
+            if path.exists() and not messagebox.askyesno(
+                    "Sovrascrivere?", f"Le impostazioni «{path.stem}» esistono già: "
+                    "sostituirle con quelle attuali?"):
+                return
+            save_preset(path, sphere, cap, self.options())
+            self.refresh_presets()
+            self.preset_var.set(path.stem)
+            self.status.set(f"✔ Impostazioni «{path.stem}» salvate in {PRESETS_DIR}/")
+
+        def load_preset(self, name: str | None = None) -> None:
+            name = name or self.preset_var.get()
+            try:
+                data = load_preset(preset_path(self.presets_dir, name))
+            except (OSError, ValueError) as e:
+                messagebox.showerror("Impostazioni", str(e))
+                return
+            unknown = []
+            for sec, store in (("sphere", self.params), ("cap", self.cap_params)):
+                for p in store.values():  # missing keys: default value
+                    p.reset()
+                for k, v in data[sec].items():
+                    if k in store:
+                        store[k].var.set(v if store[k].spec.kind == "bool" else Param.fmt(v))
+                    else:
+                        unknown.append(k)
+            for k, v in data["options"].items():
+                if k in PRESET_OPTIONS:
+                    getattr(self, k).set(bool(v))
+                else:
+                    unknown.append(k)
+            self.preset_var.set(name)
+            msg = f"✔ Caricate le impostazioni «{name}»"
+            if unknown:  # e.g. a parameter renamed or removed since it was saved
+                msg += " (ignorati: " + ", ".join(unknown) + ")"
+            self.status.set(msg)
+            self.schedule_preview()
+
+        def delete_preset(self) -> None:
+            name = self.preset_var.get()
+            if not name:
+                messagebox.showinfo("Elimina", "Scegli prima le impostazioni dall'elenco.")
+                return
+            if not messagebox.askyesno("Elimina", f"Eliminare le impostazioni «{name}»?"):
+                return
+            preset_path(self.presets_dir, name).unlink(missing_ok=True)
+            self.preset_var.set("")
+            self.refresh_presets()
+            self.status.set(f"Impostazioni «{name}» eliminate.")
+
+        # ------------------------------------------------------------ preview
+        def schedule_preview(self, delay: int = 80) -> None:
+            if self._pending is not None:
+                self.root.after_cancel(self._pending)
+            self._pending = self.root.after(delay, self.update_preview)
+
+        def update_preview(self) -> None:
+            self._pending = None
+            try:
+                cfg, cap = self.configs()
+                b = self.brightness()
+                if b is None:
+                    b = np.ones((2, 2), dtype=np.float32)
+                img, info = render(b, cfg, cap, size=self.size,
+                                   view_lon=cfg.lon_center + self.view_lon.get(),
+                                   view_elev=self.view_elev.get(),
+                                   outline=self.show_outline.get())
+            except ValueError as e:
+                self.warn.set(f"⚠ {e}")
+                return
+            self._tkimg = ImageTk.PhotoImage(img)
+            self.preview.configure(image=self._tkimg)
+            eff = info.cfg
+            parts = [f"Foto: {eff.lat_min:.0f}° … {eff.lat_max:.0f}°, larghezza "
+                     f"{eff.lon_span:.0f}° × {eff.faces} copie"]
+            if info.cut_lat is not None:
+                parts.append(f"taglio a {info.cut_lat:.0f}°")
+            parts.append(f"~{info.triangles / 1e6:.1f} M triangoli "
+                         f"(~{info.triangles * 50 / 1e6:.0f} MB)")
+            self.info.set(" · ".join(parts))
+            self.warn.set("\n".join(f"⚠ {w}" for w in info.warnings))
+
+        # ------------------------------------------------------------ generate
+        def generate(self) -> None:
+            try:
+                self.configs()  # validate
+                sphere, cap = self.sphere_values(), self.cap_values()
+            except ValueError as e:
+                messagebox.showerror("Parametri non validi", str(e))
+                return
+            photo = self.photo_path()
+            if photo is None or not photo.is_file():
+                messagebox.showerror("Foto", "Scegli una foto.")
+                return
+            name = self.name_var.get().strip() or photo.stem
+            if "/" in name:
+                messagebox.showerror("Nome file", "Il nome non può contenere «/».")
+                return
+            jobs = build_jobs(photo, name, sphere, cap, self.flip.get(), self.out_dir)
+            exist = [j.output.name for j in jobs if j.output.exists() and j.title != "Coperchio"]
+            if exist and not messagebox.askyesno(
+                    "Sovrascrivere?", "Esistono già in output/:\n" + "\n".join(exist)
+                    + "\n\nSovrascriverli?"):
+                return
+            self.cancelled = False
+            self.gen_btn.configure(state="disabled")
+            self.stop_btn.configure(state="normal")
+            self.progress.start(12)
+            self.status.set("Generazione in corso…")
+            self._log_clear()
+            drop = cap is not None and not self.keep_ball.get()
+            threading.Thread(target=self._worker, args=(jobs, drop), daemon=True).start()
+
+        def _worker(self, jobs: list[Job], drop_ball: bool) -> None:
+            env = dict(os.environ, PYTHONUNBUFFERED="1")
+            for job in jobs:
+                self.q.put(("log", f"\n=== {job.title} ===\n"))
+                try:
+                    self.proc = subprocess.Popen(
+                        job.argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                        text=True, bufsize=1, env=env, cwd=self.workdir)
+                except OSError as e:
+                    self.q.put(("done", (False, f"{job.title}: {e}")))
+                    return
+                for line in self.proc.stdout:
+                    self.q.put(("log", line))
+                rc = self.proc.wait()
+                self.proc = None
+                if self.cancelled:
+                    self.q.put(("done", (False, "Annullato.")))
+                    return
+                if rc != 0:
+                    self.q.put(("done", (False, f"{job.title}: errore (vedi log).")))
+                    return
+            if drop_ball:
+                jobs[0].output.unlink(missing_ok=True)
+                self.q.put(("log", f"\n(rimossa la palla senza tappo {jobs[0].output.name})\n"))
+            made = [j.output.name for j in jobs if j.output.exists()]
+            self.q.put(("done", (True, "Fatto: " + ", ".join(made) + " in output/")))
+
+        def _poll(self) -> None:
+            try:
+                while True:
+                    kind, data = self.q.get_nowait()
+                    if kind == "log":
+                        self._log_add(data)
+                    else:
+                        ok, msg = data
+                        self.progress.stop()
+                        self.gen_btn.configure(state="normal")
+                        self.stop_btn.configure(state="disabled")
+                        self.status.set(("✔ " if ok else "✘ ") + msg)
+            except queue.Empty:
+                pass
+            self.root.after(100, self._poll)
+
+        def _log_add(self, text: str) -> None:
+            self.log.configure(state="normal")
+            self.log.insert("end", text)
+            self.log.see("end")
+            self.log.configure(state="disabled")
+
+        def _log_clear(self) -> None:
+            self.log.configure(state="normal")
+            self.log.delete("1.0", "end")
+            self.log.configure(state="disabled")
+
+        def cancel(self) -> None:
+            self.cancelled = True
+            if self.proc is not None:
+                self.proc.terminate()
+
+        def open_output(self) -> None:
+            self.out_dir.mkdir(parents=True, exist_ok=True)
+            subprocess.Popen(["xdg-open", str(self.out_dir)])
+
+        def on_close(self) -> None:
+            if self.proc is not None:
+                if not messagebox.askyesno("Esci", "Generazione in corso: interrompere?"):
+                    return
+                self.cancel()
+            self.root.destroy()
+
+    root = tk.Tk(className=WM_CLASS)
+
+    def report(exc, val, tb) -> None:
+        text = "".join(traceback.format_exception(exc, val, tb))
+        print(text, file=sys.stderr, flush=True)
+        messagebox.showerror("Errore", f"{val}\n\n(dettagli nel log: {_log_file()})")
+
+    root.report_callback_exception = report
+    if "clam" in ttk.Style(root).theme_names():
+        ttk.Style(root).theme_use("clam")
+    root.app = App(root)  # reachable for scripted checks
+    root.mainloop()
+
+
+def _log_file() -> Path:
+    base = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state"))
+    return base / "litho-sphere" / "ui.log"
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(
+        prog="litho-ui",
+        description="Desktop window to make lithophane balls: live preview, parameters, "
+                    "Generate (ball + light cap + lid into output/).")
+    p.add_argument("--workdir", type=Path, default=Path.cwd(),
+                   help="folder with photos/ and output/ (default: current folder)")
+    p.add_argument("--install-desktop", action="store_true",
+                   help="add 'Litho Sphere' to the applications menu (this user) and exit")
+    p.add_argument("--uninstall-desktop", action="store_true",
+                   help="remove it from the applications menu and exit")
+    args = p.parse_args(argv)
+    workdir = args.workdir.expanduser().resolve()
+
+    from litho_sphere import desktop
+
+    if args.install_desktop:
+        for f in desktop.install(Path(sys.argv[0]).absolute(), workdir):
+            print(f"written {f}")
+        print("'Litho Sphere' is in the applications menu "
+              f"(photos in {workdir / 'photos'}, results in {workdir / 'output'}).")
+        return 0
+    if args.uninstall_desktop:
+        for f in desktop.uninstall():
+            print(f"removed {f}")
+        return 0
+
+    if not workdir.is_dir():
+        print(f"error: not a folder: {workdir}", file=sys.stderr)
+        return 2
+    os.chdir(workdir)
+    if not sys.stderr.isatty():  # started from the menu: keep errors in a log file
+        log = _log_file()
+        log.parent.mkdir(parents=True, exist_ok=True)
+        sys.stdout = sys.stderr = open(log, "a", buffering=1, encoding="utf-8")  # noqa: SIM115
+    try:
+        import tkinter  # noqa: F401
+    except ImportError:
+        print("error: tkinter is missing (Fedora: sudo dnf install python3-tkinter; "
+              "Debian/Ubuntu: sudo apt install python3-tk)", file=sys.stderr)
+        return 1
+    run_gui(workdir)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

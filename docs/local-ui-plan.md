@@ -1,6 +1,9 @@
 # Local UI + easy Linux install — plan (option 2)
 
-Status: **plan, nothing implemented yet.**
+Status: **superseded for now** by the Tkinter desktop window (`litho-ui`,
+done 2026-12, see CLAUDE.md "GUI"): no server, instant preview; Linux install
+with `./install.sh` + applications-menu entry. This browser/Gradio plan stays
+as an option for a future web version (e.g. a Hugging Face Space).
 
 Goal: a non-expert Linux user installs with one pasted line. Then they click
 "Litho Sphere" in the apps menu, drop a photo in the page that opens in their

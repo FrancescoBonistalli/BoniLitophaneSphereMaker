@@ -9,6 +9,7 @@ Units: millimetres for lengths, degrees for angles.
 
 from __future__ import annotations
 
+import re
 import tomllib
 from dataclasses import dataclass, fields
 from importlib.resources import files
@@ -28,6 +29,17 @@ def load_defaults(source=DEFAULTS_FILE) -> dict[str, Any]:
                 raise ValueError(f"defaults.toml: duplicate key {key!r}")
             flat[key] = value
     return flat
+
+
+def toml_comments(source=DEFAULTS_FILE) -> dict[str, str]:
+    """Inline comment of each key in a defaults toml (help text for the CLI
+    and the GUI); `[site: ...]` notes are dropped."""
+    out = {}
+    for line in source.read_text(encoding="utf-8").splitlines():
+        m = re.match(r"\s*(\w+)\s*=\s*[^#]+#\s*(.+)", line)
+        if m:
+            out[m.group(1)] = re.sub(r"\s*\[site:.*", "", m.group(2)).strip()
+    return out
 
 
 _D = load_defaults()

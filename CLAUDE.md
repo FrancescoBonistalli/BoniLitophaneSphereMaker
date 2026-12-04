@@ -62,7 +62,8 @@ Output format: binary **STL**.
   `cli.py`. Import fails if the toml and the dataclass get out of sync.
 - Don't commit photos or STLs.
 - Folders: `photos/` = input photos, `output/` = production (balls, caps,
-  lid), `output/test/` = test/prototype outputs. Tests write to pytest's
+  lid), `output/test/` = test/prototype outputs, `presets/` = GUI named
+  settings (small TOML, not ignored by git). Tests write to pytest's
   `tmp_path`, never to `output/`.
 
 ## Open topics / roadmap
@@ -76,18 +77,43 @@ Output format: binary **STL**.
 - Smooth blend between image area and base thickness.
 - Optional non-linear brightness -> thickness curve (light transmission is
   roughly exponential in thickness, not linear).
-- **GUI** (next): desktop window (Tkinter, no extra dependency, same code on
-  Linux and Windows) — left: live 2D preview of the ball with the cap and the
-  photo area (or the photo itself) mapped on it, cap-area warning colours;
-  right: photo from `photos/`, parameters, Generate (ball + cap + lid into
-  `output/`). Browser/Gradio variant and Linux install: `docs/local-ui-plan.md`.
-- **Linux install** of the GUI: install script (uv tool) + `.desktop` file and
-  icon in `~/.local/share/` -> app in the applications menu; uninstall command.
+- **GUI**: done for Linux (see "GUI" below). Possible follow-ups: a 3D
+  preview, restoring the last session's parameters at startup, a one-line remote install (curl
+  from GitHub, `docs/local-ui-plan.md`).
 - **Windows version** (TODO): same Python code; `.exe` with PyInstaller wrapped
   in an installer (e.g. Inno Setup) -> Start menu + "Installed apps" entry with
   uninstall; enable DPI awareness for Tkinter (else blurry on HiDPI); test on
   a real Windows PC. The FreeCAD prototype script stays Linux-only (flatpak),
   the GUI doesn't need it.
+
+## GUI (`litho-ui`, `ui.py`, `preview.py`, `desktop.py`)
+
+Tkinter desktop window (labels in Italian). Left: live preview from
+`preview.render` (pure NumPy + Pillow, ~60 ms): orthographic view of the ball
+lit from inside, colour from the wall thickness via the real
+`ThicknessField` (so faces/crop/zoom/orientation match the STL), ball removed
+above the cut and the lid drawn there; the band covered by the cap's inner
+base is dark, orange where the photo is; same warnings as litho-cap
+(`preview.analyse`). View sliders: value shown, snap to the start view
+(`VIEW_LON`/`VIEW_ELEV`, within `VIEW_SNAP`), double click or "Vista iniziale"
+resets. Right: photo from `photos/`, parameters (`Spec` lists in
+ui.py; cap ones from `cap_defaults.toml` sections), Generate = `build_jobs`:
+the CLI commands (litho-sphere, litho-cap, litho-lid) in subprocesses, only
+non-default options, output streamed to the log; the plain ball is deleted
+unless "Tieni anche la palla senza tappo". Named settings ("Impostazioni"):
+`save_preset`/`load_preset` -> `<workdir>/presets/<name>.toml`, sections
+[sphere]/[cap] (all fields, so defaults changing later don't alter a preset)
++ [options] (`PRESET_OPTIONS` checkboxes); on load missing keys = default,
+unknown keys ignored and listed in the status. Started from the menu, stdout/err
+go to `~/.local/state/litho-sphere/ui.log`. `root.app` exposes the App for
+scripted checks (tests monkeypatch `Tk.mainloop`). New SphereConfig/CapConfig
+fields need a `Spec` / `_CAP_LABELS` entry.
+
+Linux install: `./install.sh` (uv tool install --editable, system Python if it
+has tkinter else uv-managed) + `litho-ui --install-desktop --workdir <repo>`
+-> `~/.local/share/applications/litho-sphere.desktop` + icon (drawn by
+`preview.icon`), `StartupWMClass=Litho-sphere` (Tk className). Uninstall:
+`./install.sh --uninstall`. Tests: `tests/test_ui.py`.
 
 ## Light cap (`litho-cap`, `light_cap.py`)
 

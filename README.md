@@ -5,7 +5,19 @@ with the photo in low relief, exported as an STL ready for 3D printing.
 
 See [HOW_TO_USE.md](HOW_TO_USE.md) for the short version.
 
-## Quick start
+## Desktop app (Linux)
+
+```bash
+./install.sh            # once: "Litho Sphere" appears in the applications menu
+```
+
+Left: live preview of the ball with the photo and the light cap; right: photo
+(from `photos/`) and parameters; **Genera** writes the ball with the cap and the
+lid to `output/`. Parameter sets can be saved by name (**Impostazioni**,
+`presets/`) and reloaded for other balls. Without installing: `uv run litho-ui`. Remove:
+`./install.sh --uninstall`.
+
+## Quick start (command line)
 
 ```bash
 uv sync
