@@ -3,7 +3,8 @@
 **Easiest: the desktop app.** Run `./install.sh` once, then open
 *Litho Sphere* from the applications menu (or `uv run litho-ui`). Choose the
 photo, move the sliders while watching the preview (orange = photo hidden by
-the cap, warnings below the ball), click **Genera**: `output/<name>_cap.stl`
+the cap, warnings below the ball; tone, mesh and cap settings appear with
+**Avanzate**), click **Genera**: `output/<name>_cap.stl`
 (ball + cap, already upside down for printing) and `output/lid.stl`.
 **Impostazioni → Salva…** stores all the parameters under a name
 (`presets/<name>.toml`); pick it from the list next time to reuse them for

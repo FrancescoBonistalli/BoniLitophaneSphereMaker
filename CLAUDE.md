@@ -96,7 +96,11 @@ above the cut and the lid drawn there; the band covered by the cap's inner
 base is dark, orange where the photo is; same warnings as litho-cap
 (`preview.analyse`). View sliders: value shown, snap to the start view
 (`VIEW_LON`/`VIEW_ELEV`, within `VIEW_SNAP`), double click or "Vista iniziale"
-resets. Right: photo from `photos/`, parameters (`Spec` lists in
+resets. Right: photo from `photos/`, parameters (tabs "Tono e mesh" and
+"Tappo luce" hidden unless the "Avanzate" checkbox, `adv_pages`; hidden values
+still apply, "⚙ avanzate modificate" shows when they differ from the defaults;
+the cap on/off + "capovolta" checkboxes are always visible, `_cap_options`;
+`Spec` lists in
 ui.py; cap ones from `cap_defaults.toml` sections), Generate = `build_jobs`:
 the CLI commands (litho-sphere, litho-cap, litho-lid) in subprocesses, only
 non-default options, output streamed to the log; the plain ball is deleted

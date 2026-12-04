@@ -418,11 +418,29 @@ def run_gui(workdir: Path) -> None:
                 row=1, column=3, padx=(4, 0))
             top.columnconfigure(1, weight=1)
             self.photo_info = tk.StringVar()
-            ttk.Label(right, textvariable=self.photo_info, foreground="#666").pack(
-                anchor="w")
+            bar = ttk.Frame(right)
+            bar.pack(fill="x")
+            ttk.Label(bar, textvariable=self.photo_info, foreground="#666").pack(
+                side="left")
+            self.advanced = tk.BooleanVar(value=False)
+            adv = ttk.Checkbutton(bar, text="Avanzate", variable=self.advanced,
+                                  command=self.show_advanced)
+            adv.pack(side="right")
+            adv.bind("<Enter>", lambda e: self.hint.set(
+                "Avanzate: mostra le schede «Tono e mesh» e «Tappo luce». Nascoste, i "
+                "loro valori valgono lo stesso (predefiniti, o quelli delle impostazioni "
+                "caricate)."))
+            self.adv_note = tk.StringVar()
+            note = ttk.Label(bar, textvariable=self.adv_note, foreground="#c25a00")
+            note.pack(side="right", padx=(0, 6))
+            note.bind("<Enter>", lambda e: self.hint.set(
+                "Impostazioni avanzate diverse dai predefiniti: "
+                + ", ".join(self._adv_changed) + "."))
+            self._adv_changed: list[str] = []
 
             nb = ttk.Notebook(right)
             nb.pack(fill="both", expand=True, pady=(6, 6))
+            self.notebook, self.adv_pages = nb, []
             d = SphereConfig()
             raw = load_defaults()
             for title, secs in (("Palla e foto", SPHERE_SECTIONS[:2]),
@@ -433,7 +451,9 @@ def run_gui(workdir: Path) -> None:
                     self._section(page.inner, sec, specs,
                                   {s.name: raw.get(s.name, getattr(d, s.name)) for s in specs},
                                   self.params)
-                if title == "Palla e foto":
+                if title != "Palla e foto":
+                    self.adv_pages.append(page)
+                else:
                     row = ttk.Frame(page.inner)
                     row.pack(fill="x", padx=6, pady=(0, 6))
                     ttk.Button(row, text="Larghezza senza ritaglio",
@@ -442,19 +462,13 @@ def run_gui(workdir: Path) -> None:
                                command=self.reset).pack(side="right")
             page = ScrollFrame(nb)
             nb.add(page, text="Tappo luce")
-            self.use_cap = tk.BooleanVar(value=True)
-            self.flip = tk.BooleanVar(value=True)
-            ttk.Checkbutton(page.inner, text="Aggiungi il tappo per la lucina (+ coperchio)",
-                            variable=self.use_cap, command=self.schedule_preview).pack(
-                anchor="w", padx=6, pady=(6, 0))
-            ttk.Checkbutton(page.inner, text="Salva capovolta, pronta da stampare "
-                            "(tappo sul piatto)", variable=self.flip).pack(
-                anchor="w", padx=6, pady=(0, 4))
+            self.adv_pages.append(page)
             cd = CapConfig()
             for sec, specs in cap_sections():
                 self._section(page.inner, sec, specs,
                               {s.name: getattr(cd, s.name) for s in specs}, self.cap_params)
 
+            self._cap_options(right)
             ttk.Label(right, textvariable=self.hint, wraplength=520, foreground="#444",
                       justify="left").pack(fill="x")
 
@@ -490,6 +504,63 @@ def run_gui(workdir: Path) -> None:
             self.log.configure(yscrollcommand=sb.set)
             self.log.pack(side="left", fill="both", expand=True)
             sb.pack(side="right", fill="y")
+            self._built = True
+            self.show_advanced()
+
+        def _cap_options(self, parent) -> None:
+            """The two cap checkboxes, always visible under the tabs (the cap
+            measures are in the advanced "Tappo luce" tab)."""
+            box = ttk.LabelFrame(parent, text="Tappo luce", padding=(6, 2))
+            box.pack(fill="x", pady=(0, 6))
+            self.use_cap = tk.BooleanVar(value=True)
+            self.flip = tk.BooleanVar(value=True)
+            hints = {"cap": "Taglia la cima della palla e aggiunge il tappo filettato con "
+                            "l'alloggio per la lucina; Genera fa anche il coperchio "
+                            "(misure nelle Avanzate, scheda «Tappo luce»).",
+                     "flip": "Salva la palla con il tappo in basso, già orientata per la "
+                             "stampa (tappo appoggiato sul piatto)."}
+            cap = ttk.Checkbutton(box, text="Aggiungi il tappo (+ coperchio)",
+                                  variable=self.use_cap)
+            self.flip_check = ttk.Checkbutton(box, text="Capovolta, pronta da stampare",
+                                              variable=self.flip)
+            for w, key in ((cap, "cap"), (self.flip_check, "flip")):
+                w.pack(side="left", padx=(0, 16))
+                w.bind("<Enter>", lambda e, k=key: self.hint.set(hints[k]))
+
+            def cap_toggled(*_a) -> None:  # also when a preset sets it
+                self.flip_check.configure(state="normal" if self.use_cap.get() else "disabled")
+                self.schedule_preview()
+
+            self.use_cap.trace_add("write", cap_toggled)
+
+        def show_advanced(self) -> None:
+            """Show / hide the advanced tabs (their values apply either way)."""
+            for page in self.adv_pages:
+                if self.advanced.get():
+                    self.notebook.add(page)  # back in its original place
+                else:
+                    self.notebook.hide(page)
+            self.update_adv_note()
+
+        def advanced_changed(self) -> list[str]:
+            """Advanced settings that differ from the defaults (labels)."""
+            out = []
+            adv = {s.name for _, specs in SPHERE_SECTIONS[2:] for s in specs}
+            for p in [*(self.params[k] for k in adv), *self.cap_params.values()]:
+                try:
+                    if p.get() != p.default:
+                        out.append(p.spec.label)
+                except ValueError:
+                    out.append(p.spec.label)
+            return out
+
+        def update_adv_note(self) -> None:
+            """Outside advanced mode, say that hidden settings are not the defaults."""
+            if not getattr(self, "_built", False):
+                return
+            changed = [] if self.advanced.get() else self.advanced_changed()
+            self.adv_note.set("⚙ avanzate modificate" if changed else "")
+            self._adv_changed = changed
 
         def _view_slider(self, parent, row: int, label: str, var: tk.DoubleVar,
                          lo: float, hi: float, home: float) -> None:
@@ -543,7 +614,8 @@ def run_gui(workdir: Path) -> None:
                     self._slider(box, p).grid(row=i, column=2, sticky="ew")
                 for widget in (lab, w):
                     widget.bind("<Enter>", lambda e, s=s: self.hint.set(f"{s.label}: {s.hint}"))
-                p.var.trace_add("write", lambda *a: self.schedule_preview())
+                p.var.trace_add("write", lambda *a: (self.schedule_preview(),
+                                                     self.update_adv_note()))
 
         def _slider(self, parent, p: Param):
             lo, hi, step = p.spec.rng

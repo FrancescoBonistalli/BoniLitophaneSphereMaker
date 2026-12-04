@@ -145,7 +145,17 @@ def test_window_opens(tmp_path, monkeypatch):
         app.reset()
         app.cap_params["cut_diameter"].var.set("40")
         app.use_cap.set(False)
+        seen["flip_off"] = str(app.flip_check["state"])
         app.load_preset("prova")
+        seen["flip_on"] = str(app.flip_check["state"])
+        seen["hidden"] = [str(t) for t in app.notebook.tabs()
+                          if app.notebook.tab(t, "state") == "hidden"] == [
+            str(w) for w in app.adv_pages]
+        seen["note"] = app.adv_note.get()  # cut_diameter 42 loaded while hidden
+        app.advanced.set(True)
+        app.show_advanced()
+        seen["shown"] = all(app.notebook.tab(t, "state") == "normal"
+                            for t in app.notebook.tabs()) and app.adv_note.get() == ""
         seen["preset"] = (app.params["lat_max"].var.get(), app.cap_params["cut_diameter"].var.get(),
                           app.use_cap.get(), list(app.preset_box["values"]))
         app.params["diameter"].var.set("abc")
@@ -164,5 +174,7 @@ def test_window_opens(tmp_path, monkeypatch):
         pytest.skip(f"no usable display: {e}")
     assert seen["image"] and "tagliata via" in seen["warn"] and "non è un numero" in seen["bad"]
     assert seen["view"] == (ui.VIEW_LON, ui.VIEW_ELEV)
+    assert (seen["flip_off"], seen["flip_on"]) == ("disabled", "normal")
+    assert seen["hidden"] and seen["note"] and seen["shown"]
     assert seen["preset"] == ("70", "42", True, ["prova"])
     assert (tmp_path / "presets" / "prova.toml").is_file()
