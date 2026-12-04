@@ -31,11 +31,6 @@ gamma    = 1.0     # < 1 brightens, > 1 darkens the photo
 contrast = 1.0     # > 1 more contrast, < 1 less
 invert   = false   # true = negative lithophane
 
-[openings]
-# Plain round holes for the light; final design pending (docs/light-fitting.md).
-top_opening_diameter    = 0.0   # hole at the top pole (mm, 0 = closed)    [site: Top Hole Outer Diameter]
-bottom_opening_diameter = 0.0   # hole at the bottom pole (mm, 0 = closed)
-
 [mesh]
 resolution        = 0.1   # vertex spacing on the relief (mm)          [site: Lithophane Resolution (mm/pixel)]
                           #   80 mm ball: 0.1 -> ~3.6M triangles, ~180 MB | 0.2 -> ~0.9M, ~46 MB

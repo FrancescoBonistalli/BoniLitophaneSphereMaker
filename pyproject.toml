@@ -5,6 +5,7 @@ description = "Turn photos into lithophane Christmas balls (STL) ready for 3D pr
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "manifold3d>=3.5.5",
     "numpy>=1.26",
     "pillow>=10.0",
     "trimesh>=4.0",
@@ -12,6 +13,8 @@ dependencies = [
 
 [project.scripts]
 litho-sphere = "litho_sphere.cli:main"
+litho-cap = "litho_sphere.cap_cli:main"
+litho-lid = "litho_sphere.cap_cli:lid_main"
 
 [dependency-groups]
 dev = [

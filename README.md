@@ -9,8 +9,14 @@ See [HOW_TO_USE.md](HOW_TO_USE.md) for the short version.
 
 ```bash
 uv sync
-uv run litho-sphere util/photo.jpg -o output/ball.stl --top-opening 25
+uv run litho-sphere photos/photo.jpg -o output/ball.stl   # closed ball, no holes
+uv run litho-cap output/ball.stl      # cut top + threaded cap for the light
+uv run litho-lid                      # screw lid, once: the same for every ball
 ```
+
+Folders: `photos/` your photos (input), `output/` the balls and lid to print,
+`output/test/` test/prototype parts (e.g. the FreeCAD cap prototype). Photos
+and STLs are never committed.
 
 Main options (`uv run litho-sphere --help` for all; every default value is in
 [`src/litho_sphere/defaults.toml`](src/litho_sphere/defaults.toml)):
@@ -27,14 +33,30 @@ Main options (`uv run litho-sphere --help` for all; every default value is in
 | `--fit` | crop | `crop` / `stretch` / `contain` (whole photo, white around) |
 | `--relief-side` | outer | relief on the outside or inside |
 | `--gamma`, `--contrast`, `--invert` | | tone adjustments |
-| `--top-opening`, `--bottom-opening` | 0 | hole diameters for the light (mm) |
 | `--resolution` | 0.1 | mesh vertex spacing on the relief (mm) |
 | `--smooth-resolution` | 4 × resolution | mesh edge length on smooth areas (mm) |
+
+## Light cap
+
+`uv run litho-cap output/ball.stl` cuts the top of a ball and adds an integral
+threaded cap with a housing for a small battery LED light:
+`output/ball_cap.stl` (`--flip` = print orientation). The screw lid does not
+depend on the ball: `uv run litho-lid` makes it once, `output/lid.stl`, plate
+on the bed. If you change cut, thread or cap height for litho-cap, litho-cap
+prints the matching litho-lid command. Defaults in
+[`src/litho_sphere/cap_defaults.toml`](src/litho_sphere/cap_defaults.toml),
+options with `--help` on each command.
 
 ## Printing tips
 
 White PLA, 100% infill (or enough walls to fill the max thickness), 0.4 mm
 nozzle, light from inside with an LED (not incandescent).
+
+With the light cap the ball prints upside down (cap on the bed): the outside
+of the upper half then faces down (an overhang, 60° at the cut) and comes out
+slightly rough, while the inside is smooth. Slicer: walls inner then outer,
+slow down + full fan on overhangs, slower outer wall (40-50 mm/s). A full ball
+with the cap has not been test-printed yet (only the top part + lid).
 
 ## Development
 
@@ -43,4 +65,4 @@ uv run pytest -q
 ```
 
 See `CLAUDE.md` for architecture and conventions, and `docs/light-fitting.md`
-for the open study on the light holder.
+for the background study on the light holder.

@@ -10,16 +10,11 @@ def gradient(h: int = 40, w: int = 160) -> np.ndarray:
 
 
 @pytest.mark.parametrize("relief_side", ["outer", "inner"])
-@pytest.mark.parametrize(
-    "top,bottom", [(0.0, 0.0), (20.0, 0.0), (0.0, 20.0), (20.0, 30.0)]
-)
-def test_mesh_is_printable(relief_side, top, bottom):
+def test_mesh_is_printable(relief_side):
     cfg = SphereConfig(
         diameter=60,
         resolution=2.0,
         relief_side=relief_side,
-        top_opening_diameter=top,
-        bottom_opening_diameter=bottom,
     )
     report = check_mesh(build_sphere(gradient(), cfg))
     assert report.watertight
@@ -92,7 +87,7 @@ def test_image_not_mirrored_from_outside():
         dict(faces=1, lon_span=360),  # single full-wrap copy
         dict(faces=3, lon_span=90, lon_center=30),
         dict(lat_min=-90, lat_max=90, fit="stretch"),  # image reaches the poles
-        dict(lat_min=-10, lat_max=80, top_opening_diameter=15),  # band next to hole
+        dict(lat_min=-89, lat_max=10),  # band next to a pole
         dict(resolution=0.7, smooth_resolution=3.0),  # big fine/coarse ratio
     ],
 )
@@ -235,7 +230,7 @@ def test_fast_check_agrees_with_trimesh():
 
     from litho_sphere.export import closed_and_consistent
 
-    cfg = SphereConfig(diameter=60, resolution=2.0, top_opening_diameter=20)
+    cfg = SphereConfig(diameter=60, resolution=2.0)
     good = build_sphere(gradient(), cfg)
     assert closed_and_consistent(good.faces, len(good.vertices))
     assert good.is_watertight and good.is_winding_consistent

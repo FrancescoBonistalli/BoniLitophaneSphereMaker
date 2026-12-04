@@ -1,0 +1,46 @@
+# ===========================================================================
+#  Light cap (litho-cap) — DEFAULT PARAMETERS (single source of truth)
+# ===========================================================================
+#  Post-processing of a ball made by litho-sphere: cut the top, add an integral
+#  threaded cap with a housing for a small battery LED light, and make a
+#  separate screw lid with a hole for the light's pull cord (= hanger).
+#  Values come from the FreeCAD prototype cad/genera_tappo_prototipo.py
+#  (test print 1). `uv run litho-cap --help` shows the matching --options.
+#  Units: mm. Ball diameter and wall are read from the input STL.
+# ---------------------------------------------------------------------------
+
+[cut]
+cut_diameter = 40.0   # outer diameter of the planar cut at the top = lid diameter
+
+[light]
+# The light, measured (cad/lucina_quote.FCStd). LED at the bottom, cord on top.
+led_diameter  = 5.0    # LED diameter
+led_height    = 6.0    # how far the LED sticks out below the flat part
+flat_width    = 14.0   # width of the flat part around the LED
+taper_height  = 15.0   # height of the part widening from the flat part to the body
+body_width    = 23.0   # max width of the body
+body_height   = 26.0   # body height, from the flat part to the shoulder
+neck_diameter = 11.0   # neck above the shoulder (with the switch tab and cord)
+light_thickness = 12.0 # constant thickness of the (flat) light
+
+[cap]
+cap_height        = 4.0   # threaded disc above the cut
+light_clearance   = 0.3   # gap between light and housing, per side
+housing_wall      = 1.2   # housing wall
+housing_floor     = 1.2   # housing floor (under the light's flat part)
+led_hole_clearance = 0.5  # radial gap of the hole the LED goes through
+base_thickness_cap = 2.0  # flat inner base under the cut, joining housing, cap and wall
+
+[thread]
+thread_pitch     = 2.0   # thread pitch
+thread_depth     = 0.8   # thread depth (45 deg flanks with the widths below)
+thread_root      = 1.8   # thread width at the root
+thread_tip       = 0.2   # thread width at the tip
+thread_clearance = 0.3   # radial gap between cap and lid threads
+
+[lid]
+lid_thickness     = 1.6  # lid top plate
+lid_wall          = 1.2  # lid skirt wall
+axial_clearance   = 0.3  # gap between the lid skirt and the cut plane
+neck_hole_diameter = 13.28  # hole for the neck + cord (test print 1: 4 mm tighter than 17.28)
+lid_fillet        = 1.0  # fillet on the plate's outer edge = bed side (elephant foot); 0 = none

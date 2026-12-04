@@ -36,7 +36,7 @@ Python or a "server".
 - **Entry point:** `litho-sphere-ui = "litho_sphere.ui:main"`.
 - **Page layout:**
   - **Input:** a drag-and-drop image box.
-  - **Controls:** diameter, faces, fit, zoom, min/max thickness, top opening, resolution, with defaults read from `defaults.toml` via `SphereConfig()`. Advanced controls go in a collapsed "Advanced" section.
+  - **Controls:** diameter, faces, fit, zoom, min/max thickness, resolution (plus an optional light cap step = litho-cap), with defaults read from `defaults.toml` via `SphereConfig()`. Advanced controls go in a collapsed "Advanced" section.
   - **Generate button:** calls the existing pipeline (`prepare_image` → `build_mesh` → `check_mesh` → `export_stl`).
   - **Outputs:**
     - a status line: triangles, size, watertight OK, time
@@ -109,6 +109,18 @@ Use a fresh VM or container (Fedora and Ubuntu):
 | Launcher (port, single instance, Quit, timeout, log) | 2–3 h |
 | Desktop entry + `install.sh` + README | 1–2 h |
 | Tests + clean-machine check | 1–2 h |
+
+## Windows version (TODO)
+
+Not started. The same Python code runs on Windows (numpy, trimesh, manifold3d,
+Pillow and Tkinter all work there); only the packaging differs:
+- `.exe` built with PyInstaller (or uv + a desktop shortcut);
+- wrapped in an installer (e.g. Inno Setup): Start menu entry, listed in
+  "Installed apps", with uninstall;
+- Tkinter: enable DPI awareness, or the window is blurry on HiDPI screens;
+- check on a real Windows PC: install, run, generate, uninstall.
+Estimate: ~2 h plus the Windows test. The FreeCAD prototype script is
+Linux-only (flatpak) and not needed by the GUI.
 
 ## Open questions
 

@@ -40,8 +40,8 @@ Output format: binary **STL**.
   `smooth_resolution` (default 4 x resolution) elsewhere; the smooth surface
   is coarse everywhere.
 - Every vertex is created once; faces index directly (`process=False`, no
-  merge). Closed pole = one apex vertex + fan; opening = `stitch()` between
-  the outer and inner rim rings.
+  merge). Both poles are always closed: one apex vertex + fan per surface
+  (`--top-opening`/`--bottom-opening` were removed; `litho-cap` cuts the top).
 - Anti-aliasing (`ThicknessField.__init__`): photo shrunk to ~3 px per vertex,
   then a Lanczos-3 low-pass sized to the vertex spacing, then bilinear
   sampling at the vertices. Don't shrink to 1 px/vertex (double blur) and
@@ -52,7 +52,7 @@ Output format: binary **STL**.
 
 - Every generated mesh **must be watertight, winding-consistent, positive volume**.
   Any change to `mesh.py` or `mapping.py` must keep `uv run pytest` green; add a
-  test case for new geometry (e.g. new opening/neck types).
+  test case for new geometry (e.g. new pole or cap geometry; light_cap.py has its own tests).
 - Keep heavy work vectorised in NumPy — no per-vertex Python loops (loops
   over rings are fine). Default 80 mm ball (0.1 mm) ≈ 3.6M triangles, ~180 MB, ~4 s, ~1.2 GB RAM.
   Mesh check uses `export.closed_and_consistent` + `signed_volume` (trimesh's
@@ -61,20 +61,63 @@ Output format: binary **STL**.
   `SphereConfig` as `= _D["name"]` (with docstring + validation), option in
   `cli.py`. Import fails if the toml and the dataclass get out of sync.
 - Don't commit photos or STLs.
+- Folders: `photos/` = input photos, `output/` = production (balls, caps,
+  lid), `output/test/` = test/prototype outputs. Tests write to pytest's
+  `tmp_path`, never to `output/`.
 
 ## Open topics / roadmap
 
-- **Light fitting (prototype in FreeCAD, awaiting test print)**: see
-  "Light cap prototype" below. Next step after a good print: port it to
-  Python (manifold3d) as a post-processing step on the lithophane mesh, CLI
-  option like `--light-cap`, lid exported as a separate STL, watertight tests.
-  Background: `docs/light-fitting.md`. The lid hole + light cord replace a
-  separate hanger loop for now.
+- **Light fitting**: done as the `litho-cap` post-processing command (see
+  "Light cap" below); a full ball with the cap has not been test-printed yet.
+  Possible follow-ups: a `--light-cap` option in litho-sphere (skips the STL
+  round trip, ~10 s of the ~20 s), lead-in chamfer on the thread. Background:
+  `docs/light-fitting.md`. The lid hole + light cord are the hanger for now.
 - Optional cos(latitude) compensation for the equirectangular stretch near poles.
 - Smooth blend between image area and base thickness.
 - Optional non-linear brightness -> thickness curve (light transmission is
   roughly exponential in thickness, not linear).
-- Preview (render or small web UI, e.g. Gradio) — later.
+- **GUI** (next): desktop window (Tkinter, no extra dependency, same code on
+  Linux and Windows) — left: live 2D preview of the ball with the cap and the
+  photo area (or the photo itself) mapped on it, cap-area warning colours;
+  right: photo from `photos/`, parameters, Generate (ball + cap + lid into
+  `output/`). Browser/Gradio variant and Linux install: `docs/local-ui-plan.md`.
+- **Linux install** of the GUI: install script (uv tool) + `.desktop` file and
+  icon in `~/.local/share/` -> app in the applications menu; uninstall command.
+- **Windows version** (TODO): same Python code; `.exe` with PyInstaller wrapped
+  in an installer (e.g. Inno Setup) -> Start menu + "Installed apps" entry with
+  uninstall; enable DPI awareness for Tkinter (else blurry on HiDPI); test on
+  a real Windows PC. The FreeCAD prototype script stays Linux-only (flatpak),
+  the GUI doesn't need it.
+
+## Light cap (`litho-cap`, `light_cap.py`)
+
+`uv run litho-cap ball.stl [--flip]` -> `ball_cap.stl`; `uv run litho-lid`
+-> `output/lid.stl` (plate down). The lid doesn't depend on the ball (`_lid(cfg,
+cut_z)` / `make_lid`; test checks it equals the one add_light_cap screws on),
+so it is made once; `LID_ONLY` params are litho-lid options only, `LID_SHARED`
+ones are on both and litho-cap prints the litho-lid command when they differ
+from the defaults. Python
+port of the FreeCAD prototype below (same geometry; checked against it: volume
+difference ~0.7 %, same thread phase and hand), manifold3d booleans:
+(ball + base + housing) trimmed at the cut, + threaded disc, - (pocket + LED
+hole); lid = revolved profile (with fillet) - threaded bore. Threads are
+twisted extrusions (`_helical`, positive twist = right hand); cap and lid
+ridges are half a pitch apart. Parts overlap by construction (disc starts
+0.5 mm under the cut, base/housing go 1 mm above it, then one trim) so no
+coplanar booleans. Ball diameter/wall are measured at a photo-free pole (top,
+else bottom; photo on both -> smooth side + default base, warning). Surfaces
+are told apart by face normals (outer = pointing away from the centre). The
+inner base is a solid of revolution bounded by a sphere halfway between the
+max inner and min outer radius measured near the cut, so it joins the wall
+even with relief there. Photo in the cap area = warning, not error. Input
+must be closed (apex vertices on the axis above the cut; a _cap.stl or an old
+STL with a top hole -> error).
+Full 0.1 mm ball: ~20 s (half is loading the STL), ~2.6 GB RAM.
+
+Parameters: `CapConfig` + `cap_defaults.toml` (kept in sync like SphereConfig;
+the toml inline comment of each key is the CLI help, options are generated from
+the dataclass fields). Tests: `tests/test_light_cap.py` (watertight, zero
+interference, thread hand/phase, rejected inputs, CLI).
 
 ## Light cap prototype (`cad/`)
 
@@ -90,6 +133,14 @@ thin screw lid with a hole for the cord, which is also the hanger. Ball + cap
 print as one piece, upside down (cap on the bed). Thread: pitch 2, depth 0.8,
 45 deg flanks, radial clearance 0.3.
 
+Test print 1 (0.08 mm layers, 0.4 nozzle): good overall. Applied after it: 1 mm
+fillet on the lid's outer bed edge (elephant foot), neck hole radius -2 mm for a
+tight grip. The reference light's neck is modelled as a cylinder of diameter
+`Collo_w` (11): radial clearance to the lid hole 1.14 mm, no interference. Printed upside down, the outer surface between the cut and the equator
+faces down (overhang = latitude: 60 deg at the cut) and comes out slightly rough,
+the inner one is smooth — the STL is equally fine on both sides; it's orientation
++ slicer (wall order, overhang speed/cooling), not mesh.
+
 `cad/genera_tappo_prototipo.py` is a FreeCAD script (needs FreeCAD's own Python —
 `uv run`/plain python can't import `FreeCAD`, `Part`, ...). FreeCAD is a flatpak;
 the repo must be under $HOME (flatpak can't see /tmp). Run from the repo root:
@@ -99,6 +150,6 @@ the repo must be under $HOME (flatpak can't see /tmp). Run from the repo root:
 It rebuilds `cad/tappo_prototipo.FCStd` from scratch (parameters in the script's
 `inputs` list → spreadsheet "Parametri", all geometry expression-driven), prints
 `RES` checks (valid solids, volumes, zero interferences) and writes
-`output/prova_calotta.stl` + `output/prova_coperchio.stl` (assembled
+`output/test/prova_calotta.stl` + `output/test/prova_coperchio.stl` (assembled
 orientation — flip in the slicer). To view: `flatpak run org.freecad.FreeCAD
 cad/tappo_prototipo.FCStd` (File → Revert after a headless rebuild).

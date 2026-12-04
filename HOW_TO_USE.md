@@ -1,13 +1,41 @@
 # How to use
 
 1. **Install** (once): `uv sync`
-2. **Put your photo** in `util/` (jpg/png; any size; transparent = white).
+2. **Put your photo** in `photos/` (jpg/png; any size; transparent = white).
 3. **Generate**:
    ```bash
-   uv run litho-sphere util/photo.jpg --top-opening 25
+   uv run litho-sphere photos/photo.jpg
    ```
    → STL saved in `output/photo.stl` (or choose with `-o path.stl`).
+   `output/` holds what you print; test/prototype parts go in `output/test/`.
 4. **Slice & print**: white PLA, 100% infill, LED light only.
+
+## Light cap for the battery LED light (optional)
+
+A second command turns the ball into one with a threaded cap and a housing for
+the small battery LED light; the screw lid (its hole lets the cord out, which
+is also the hanger) is the same for every ball, so it has its own command:
+
+```bash
+uv run litho-cap output/photo.stl   # every ball
+uv run litho-lid                    # once
+```
+→ `output/photo_cap.stl` (ball + cap, one piece) and `output/lid.stl`.
+Print the ball **upside down** (cap on the bed), or add `--flip` to get it
+already in that orientation; the lid is written plate down, ready to print.
+If you pass cut/thread/cap-height options to litho-cap, it prints the
+litho-lid command with the same values. The ball from litho-sphere is always closed
+(no holes): the cap replaces the top. If the photo reaches the cap area
+(above ~55° latitude) it still works, with a warning: above 60° the photo is
+cut away and from 55° it is backed by the cap's inner base (default
+`--lat-max 45` stays clear). Options (cut size, light measurements, clearances, thread):
+`uv run litho-cap --help`, `uv run litho-lid --help`; defaults in
+[`src/litho_sphere/cap_defaults.toml`](src/litho_sphere/cap_defaults.toml).
+
+Printed upside down, the outside of the upper half faces down and comes out
+slightly rough (the inside is smooth; the STL is fine). In the slicer: walls
+inner then outer, slow down + full fan on overhangs, outer wall 40-50 mm/s.
+Not yet verified on a full ball: so far only the top part + lid were printed.
 
 ## Most useful options
 
@@ -20,7 +48,6 @@
 | `--lat-min` `--lat-max` | -45 / 45 | photo height on the ball (deg) |
 | `--lon-span` | 180 | photo width **per face** (deg, max 360 / faces) |
 | `--lon-center` | 0 | rotate the photos around the ball (deg) |
-| `--top-opening` `--bottom-opening` | 0 | hole for the light (mm) |
 | `--fit` | crop | `crop` / `stretch` / `contain` (see below) |
 | `--zoom` | 1 | zoom into the photo centre (1.5 = 150%): trims borders, same size on the ball |
 | `--contrast` `--gamma` `--invert` | 1 / 1 / off | tone tweaks |
@@ -40,7 +67,7 @@ Easiest: **`--fit contain`** → the photo is made as large as fits in
 `lon-span × (lat-max - lat-min)` without cropping or distortion:
 
 ```bash
-uv run litho-sphere util/photo.jpg --fit contain --top-opening 25
+uv run litho-sphere photos/photo.jpg --fit contain
 ```
 
 - tall photo (e.g. phone 3:4) → full height, width computed for you

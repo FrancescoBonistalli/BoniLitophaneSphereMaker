@@ -17,9 +17,10 @@ from typing import Any, Literal
 DEFAULTS_FILE = files("litho_sphere") / "defaults.toml"
 
 
-def load_defaults() -> dict[str, Any]:
-    """defaults.toml, flattened (sections are only for readability)."""
-    data = tomllib.loads(DEFAULTS_FILE.read_text(encoding="utf-8"))
+def load_defaults(source=DEFAULTS_FILE) -> dict[str, Any]:
+    """A defaults toml (default: defaults.toml), flattened (sections are only
+    for readability)."""
+    data = tomllib.loads(source.read_text(encoding="utf-8"))
     flat: dict[str, Any] = {}
     for section in data.values():
         for key, value in section.items():
@@ -98,14 +99,8 @@ class SphereConfig:
     invert: bool = _D["invert"]
     """Invert brightness (negative lithophane)."""
 
-    # --- Openings (light fitting) --------------------------------------------
-    # TODO: final values depend on the LED/light fitting chosen; see
-    # docs/light-fitting.md. For now these are plain circular holes.
-    top_opening_diameter: float = _D["top_opening_diameter"]
-    """Diameter of the hole at the top pole (mm). 0 = closed."""
-
-    bottom_opening_diameter: float = _D["bottom_opening_diameter"]
-    """Diameter of the hole at the bottom pole (mm). 0 = closed."""
+    # No openings: the ball is closed at both poles. The light cap (cut +
+    # threaded cap + housing) is added afterwards by `litho-cap` (light_cap.py).
 
     # --- Mesh ----------------------------------------------------------------
     resolution: float = _D["resolution"]
@@ -126,13 +121,6 @@ class SphereConfig:
     @property
     def radius(self) -> float:
         return self.diameter / 2.0
-
-    @property
-    def inner_radius_min(self) -> float:
-        """Smallest radius of the inside surface (limits the openings)."""
-        if self.relief_side == "outer":
-            return self.radius - self.base_thickness
-        return self.radius - self.max_thickness
 
     @property
     def sector(self) -> float:
@@ -160,10 +148,6 @@ class SphereConfig:
             raise ValueError("resolution must be > 0")
         if self.smooth_resolution < self.resolution:
             raise ValueError("smooth_resolution must be >= resolution")
-        for name in ("top_opening_diameter", "bottom_opening_diameter"):
-            d = getattr(self, name)
-            if not 0 <= d < 2 * self.inner_radius_min:
-                raise ValueError(f"{name} must be in [0, inner diameter)")
         if self.zoom < 1.0:
             raise ValueError("zoom must be >= 1 (1 = no zoom, 1.5 = 150%)")
         if self.gamma <= 0 or self.contrast <= 0:

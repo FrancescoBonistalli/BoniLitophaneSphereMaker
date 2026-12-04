@@ -3,8 +3,8 @@
 The solid is bounded by:
   - the relief surface (fine RingLayout, radius varies with thickness)
   - the smooth surface (coarse RingLayout, constant radius)
-  - at each pole: an apex vertex per surface (closed) or a ring wall joining
-    the outer and inner rims (opening).
+  - at each pole: an apex vertex per surface (both poles are always closed;
+    the light cap is cut and added later by light_cap.py).
 
 All vertices are generated exactly once and faces index them directly, so no
 vertex merging is needed.
@@ -86,8 +86,6 @@ class _Surface:
 
         self.vertices = np.concatenate(pts)
         self.faces = np.concatenate(faces)
-        self.top_ring = (int(offs[0]), int(counts[0]))
-        self.bottom_ring = (int(offs[-1]), int(counts[-1]))
 
 
 def build_mesh(field: ThicknessField, cfg: SphereConfig) -> trimesh.Trimesh:
@@ -112,13 +110,7 @@ def build_mesh(field: ThicknessField, cfg: SphereConfig) -> trimesh.Trimesh:
         inner = _Surface(relief_layout(cfg), relief_in, len(outer.vertices))
 
     faces = [outer.faces, inner.faces[:, ::-1]]  # inner normals point inwards
-    # Openings: a ring wall joins the outer and inner rims (same theta).
-    # TODO(light-fitting): neck / collar / thread geometry goes here,
-    # see docs/light-fitting.md.
-    if cfg.top_opening_diameter > 0:
-        faces.append(stitch(*inner.top_ring, *outer.top_ring))
-    if cfg.bottom_opening_diameter > 0:
-        faces.append(stitch(*outer.bottom_ring, *inner.bottom_ring))
+    # Both poles are closed (apex + fan); the light cap is added by light_cap.py.
 
     return trimesh.Trimesh(
         vertices=np.concatenate([outer.vertices, inner.vertices]),

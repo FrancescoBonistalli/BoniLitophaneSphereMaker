@@ -10,10 +10,10 @@ Il filtro finale nasconde il rumore di FreeCAD e mostra solo i controlli (RES ..
 Senza filtro:  flatpak run --command=FreeCADCmd org.freecad.FreeCAD cad/genera_tappo_prototipo.py
 
 Output:
-    output/prova_calotta.stl     calotta con tappo filettato, base e alloggio
-    output/prova_coperchio.stl   coperchio a vite con foro per il laccio
-    cad/tappo_prototipo.FCStd    modello parametrico (ricreato da zero a ogni esecuzione:
-                                 le modifiche fatte nella GUI vanno perse, cambiare `inputs` qui)
+    output/test/prova_calotta.stl     calotta con tappo filettato, base e alloggio
+    output/test/prova_coperchio.stl   coperchio a vite con foro per il laccio
+    cad/tappo_prototipo.FCStd         modello parametrico (ricreato da zero a ogni esecuzione:
+                                      le modifiche fatte nella GUI vanno perse, cambiare `inputs` qui)
 Le STL sono in posizione di montaggio: nello slicer capovolgerle entrambe.
 """
 import math
@@ -26,7 +26,7 @@ try:
     BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + os.sep
 except NameError:  # __file__ non definito (es. lanciato come macro): usa la cartella corrente
     BASE = os.getcwd() + os.sep
-os.makedirs(BASE + "output", exist_ok=True)
+os.makedirs(BASE + "output/test", exist_ok=True)  # uscite di prova, separate da quelle vere
 OUT = BASE + "cad/tappo_prototipo.FCStd"
 doc = App.newDocument("Tappo_prototipo")
 XZ = App.Rotation(V(1, 0, 0), 90)  # sketch x -> X, sketch y -> Z
@@ -45,7 +45,7 @@ inputs = [
     ("Rastr_h", 15, "altezza del tratto che si allarga"),
     ("Corpo_w", 23, "larghezza massima del corpo"),
     ("Corpo_h", 26, "altezza corpo, dal piatto alla spalla"),
-    ("Collo_w", 11, "larghezza collo"),
+    ("Collo_w", 11, "larghezza collo = diametro del cilindro del collo"),
     ("Collo_h", 9, "altezza collo"),
     ("Spessore", 12, "spessore costante della lucina"),
     ("Tappo integrato", None, None),
@@ -65,6 +65,8 @@ inputs = [
     ("Coperchio_parete", 1.2, "parete della gonna del coperchio"),
     ("Gioco_assiale", 0.3, "distanza tra gonna del coperchio e piano di taglio"),
     ("Gioco_collo", 0.5, "gioco radiale del foro per collo e laccio"),
+    ("Foro_collo_stretta", 2, "riduzione del raggio del foro collo: aderenza in chiusura (prova di stampa 1)"),
+    ("Coperchio_raccordo", 1, "raccordo bordo esterno del piano, lato piatto di stampa (anti elephant foot, > 0)"),
     ("Prova di stampa", None, None),
     ("Calotta_margine", 1, "la calotta di prova parte questo sotto il fondo dell'alloggio"),
 ]
@@ -83,7 +85,7 @@ derived = [
     ("Filetto_r_cop", "=Coperchio_r - Coperchio_parete", "raggio interno della gonna del coperchio"),
     ("Filetto_D", "=2 * (Filetto_r_cop - Gioco_filetto)", "diametro esterno filetto del tappo"),
     ("Filetto_r_fondo", "=Filetto_D / 2 - Filetto_prof", "raggio di fondo del filetto del tappo"),
-    ("Foro_collo_r", "=sqrt((Collo_w / 2) ^ 2 + (Spessore / 2) ^ 2) + Gioco_collo",
+    ("Foro_collo_r", "=sqrt((Collo_w / 2) ^ 2 + (Spessore / 2) ^ 2) + Gioco_collo - Foro_collo_stretta",
      "raggio del foro per collo e laccio nel coperchio"),
     ("Margine_tasca", "=Filetto_r_fondo - sqrt((Corpo_w / 2 + Gioco) ^ 2 + (Spessore / 2 + Gioco) ^ 2)",
      "parete minima tra tasca e fondo del filetto (>= 1.2)"),
@@ -242,7 +244,18 @@ palla_tappo = boolean("Part::Cut", "Palla_con_tappo", pieno, vuoti)
 # ------------------------------------------------------------------ coperchio a vite
 gonna_z = f"{S}Taglio_z + {S}Gioco_assiale"
 gonna_h = f"{S}Tappo_top_z - {gonna_z}"
-piano = cylinder("Piano_coperchio", S + "Coperchio_r", S + "Coperchio_spessore", S + "Tappo_top_z")
+# piano con raccordo sul bordo esterno superiore (sta sul piatto quando si stampa capovolto):
+# cilindro basso pieno + cilindro rientrato del raggio + toro, il tutto rifilato al cilindro pieno
+F = S + "Coperchio_raccordo"
+piano_a = cylinder("Piano_a", S + "Coperchio_r", f"{S}Coperchio_spessore - {F}", S + "Tappo_top_z")
+piano_b = cylinder("Piano_b", f"{S}Coperchio_r - {F}", S + "Coperchio_spessore", S + "Tappo_top_z")
+toro = doc.addObject("Part::Torus", "Toro_raccordo")
+toro.setExpression("Radius1", f"{S}Coperchio_r - {F}")
+toro.setExpression("Radius2", F)
+toro.setExpression("Placement.Base.z", f"{S}Tappo_top_z + {S}Coperchio_spessore - {F}")
+piano_ing = cylinder("Piano_ingombro", S + "Coperchio_r", S + "Coperchio_spessore", S + "Tappo_top_z")
+piano = boolean("Part::Common", "Piano_coperchio",
+                boolean("Part::MultiFuse", "Piano_grezzo", piano_a, piano_b, toro), piano_ing)
 gonna_est = cylinder("Gonna_est", S + "Coperchio_r", gonna_h, gonna_z)
 gonna_int = cylinder("Gonna_int", S + "Filetto_r_cop", f"{gonna_h} + 1", f"{gonna_z} - 0.5")
 gonna = boolean("Part::Cut", "Gonna", gonna_est, gonna_int)
@@ -261,12 +274,11 @@ prof_luce = profile("Profilo_lucina", [
     (f"{S}Piatto_w / 2", f"{S}Piatto_z"),
     (f"{S}Corpo_w / 2", f"{S}Rastr_z"),
     (f"{S}Corpo_w / 2", f"{S}Tappo_top_z"),
-    (f"{S}Collo_w / 2", f"{S}Tappo_top_z"),
-    (f"{S}Collo_w / 2", f"{S}Tappo_top_z + {S}Collo_h"),
 ])
 corpo = extrude("Corpo_lucina", prof_luce, f"{S}Spessore")
+collo = cylinder("Collo_lucina", S + "Collo_w / 2", S + "Collo_h", S + "Tappo_top_z")
 led = cylinder("LED", S + "LED_d / 2", S + "LED_h", S + "LED_punta_z")
-lucina = boolean("Part::MultiFuse", "Lucina", corpo, led)
+lucina = boolean("Part::MultiFuse", "Lucina", corpo, collo, led)
 
 # ------------------------------------------------------------------ calotta di prova
 calotta = boolean("Part::Common", "Calotta_prova", palla_tappo,
@@ -277,7 +289,7 @@ doc.recompute()
 
 # ------------------------------------------------------------------ verifiche
 for k in ("Taglio_z", "Tappo_top_z", "Filetto_D", "Filetto_r_fondo", "Margine_tasca",
-          "Piatto_z", "Fondo_z", "LED_punta_z", "Base_z", "Base_r"):
+          "Piatto_z", "Fondo_z", "LED_punta_z", "Base_z", "Base_r", "Foro_collo_r"):
     print(f"RES {k} = {float(sh.get(k)):.2f}")
 bad_sk = [o.Name for o in doc.Objects if o.TypeId.startswith("Sketcher")
           and not (o.solve() == 0 and o.FullyConstrained)]
@@ -286,12 +298,13 @@ bad = [o.Name for o in doc.Objects if o.TypeId.startswith("Part") and not o.Shap
 print("RES invalid shapes:", bad)
 for o in (palla_tappo, coperchio, calotta):
     print("RES %s volume %.0f mm3, solids %d" % (o.Name, o.Shape.Volume, len(o.Shape.Solids)))
+print("RES gioco radiale foro coperchio / collo %.2f mm" % (p["Foro_collo_r"] - p["Collo_w"] / 2))
 print("RES base interna volume %.0f mm3" % riempimento.Shape.Volume)
 for a, b in ((coperchio, palla_tappo), (coperchio, lucina), (lucina, palla_tappo)):
     print("RES interferenza %s/%s %.3f mm3" % (a.Name, b.Name, a.Shape.common(b.Shape).Volume))
 for o, fn in ((coperchio, "prova_coperchio.stl"), (calotta, "prova_calotta.stl")):
     m = MeshPart.meshFromShape(Shape=o.Shape, LinearDeflection=0.02, AngularDeflection=0.1)
-    m.write(BASE + "output/" + fn)
+    m.write(BASE + "output/test/" + fn)
     print("RES", fn, "facets", m.CountFacets, "solid", m.isSolid(), "nonmanifold", m.hasNonManifolds())
 doc.saveAs(OUT)
 print("RES saved")

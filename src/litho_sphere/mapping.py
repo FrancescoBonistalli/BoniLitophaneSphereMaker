@@ -55,21 +55,9 @@ class RingLayout:
         return theta, phi
 
 
-def opening_theta(opening_diameter: float, radius: float) -> float:
-    """Polar angle at which a circular opening of the given diameter starts."""
-    if opening_diameter <= 0:
-        return 0.0
-    return math.asin(min(1.0, (opening_diameter / 2.0) / radius))
-
-
 def theta_limits(cfg: SphereConfig) -> tuple[float, float]:
-    # Measure openings on the smallest wall radius so the hole is never
-    # narrower than requested.
-    r_min = cfg.inner_radius_min
-    return (
-        opening_theta(cfg.top_opening_diameter, r_min),
-        math.pi - opening_theta(cfg.bottom_opening_diameter, r_min),
-    )
+    # Both poles closed (no openings; the light cap is cut later by litho-cap).
+    return 0.0, math.pi
 
 
 def base_count(cfg: SphereConfig) -> int:

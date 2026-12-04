@@ -1,12 +1,15 @@
-# Light fitting — open study
+# Light fitting — background study
 
-> **Chosen direction: [plan B](light-plan-b.md)** — one LED + CR2450 coin cell
-> in a printed top cap (hanger + battery compartment). Parts not bought yet.
-
-The ball must host a light source. The geometry of the opening (and any neck,
-collar or thread) depends on the lights we can actually buy, so it is not
-designed yet. The code currently supports only plain circular holes at the top
-and/or bottom pole (`--top-opening`, `--bottom-opening`, diameter in mm).
+> **Done (2026-12):** a store-bought battery LED light (CR2032, pull-cord switch
+> tab, flat 12 mm body) sits in a housing hanging from an integral threaded cap;
+> a thin screw lid holds it, its hole lets the cord out (= hanger). Commands:
+> `uv run litho-cap ball.stl` + `uv run litho-lid` (lid, once for all balls; `src/litho_sphere/light_cap.py`, parameters in
+> `cap_defaults.toml`), prototyped in FreeCAD (`cad/genera_tappo_prototipo.py`).
+> Test print 1 (top part + lid, 0.08 mm layers): good; then lid fillet 1 mm and
+> neck hole -2 mm radius. Still to print: a full ball with the cap.
+> `--top-opening` and `--bottom-opening` were removed from litho-sphere (the
+> ball is always closed; the cap replaces the top). The notes below are the earlier study, and
+> [plan B](light-plan-b.md) (CR2450 + own LED) was not followed.
 
 ## Candidates to evaluate
 

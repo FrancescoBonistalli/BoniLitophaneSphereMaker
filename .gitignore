@@ -9,7 +9,7 @@ build/
 # generated models and private photos
 output/*
 !output/.gitkeep
-util/*
-!util/.gitkeep
+photos/*
+!photos/.gitkeep
 *.stl
 *.3mf

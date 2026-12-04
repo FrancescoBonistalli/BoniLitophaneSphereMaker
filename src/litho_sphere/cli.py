@@ -57,10 +57,6 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--contrast", type=float, default=d.contrast)
     g.add_argument("--invert", action="store_true")
 
-    g = p.add_argument_group("openings (mm, 0 = closed)")
-    g.add_argument("--top-opening", type=float, default=d.top_opening_diameter)
-    g.add_argument("--bottom-opening", type=float, default=d.bottom_opening_diameter)
-
     g = p.add_argument_group("mesh")
     g.add_argument("--resolution", type=float, default=d.resolution,
                    help="edge length where the relief is (mm)")
@@ -89,8 +85,6 @@ def main(argv: list[str] | None = None) -> int:
             gamma=args.gamma,
             contrast=args.contrast,
             invert=args.invert,
-            top_opening_diameter=args.top_opening,
-            bottom_opening_diameter=args.bottom_opening,
             resolution=args.resolution,
             smooth_resolution=args.smooth_resolution,
         )
