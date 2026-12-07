@@ -32,6 +32,7 @@ from litho_sphere.light_cap import CAP_DEFAULTS_FILE, LID_ONLY, LID_SHARED, CapC
 WM_CLASS = "litho-sphere"  # Tk window class: the menu entry matches "Litho-sphere"
 VIEW_LON, VIEW_ELEV = 0.0, 15.0  # start view: front face, a bit from above (deg)
 VIEW_SNAP = 4.0  # view sliders snap to the start view within this (deg)
+PAN_STEP = 10  # arrow buttons move the photo by this much (% of the margin)
 PRESETS_DIR = "presets"  # named settings, in the work folder
 PRESET_OPTIONS = ("use_cap", "flip", "keep_ball")  # GUI checkboxes saved with a preset
 PHOTO_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".gif"}
@@ -51,20 +52,6 @@ class Spec:
 
 
 SPHERE_SECTIONS: list[tuple[str, list[Spec]]] = [
-    ("Palla", [
-        Spec("diameter", "Diametro (mm)", "Diametro esterno della palla liscia.",
-             rng=(30, 150, 1)),
-        Spec("base_thickness", "Parete liscia (mm)",
-             "Spessore della palla fuori dalla foto; il rilievo parte da qui.",
-             rng=(0.4, 5, 0.1)),
-        Spec("min_thickness", "Spessore bianco (mm)",
-             "Parete dove la foto è bianca: più sottile = più luce.", rng=(0.2, 5, 0.1)),
-        Spec("max_thickness", "Spessore nero (mm)",
-             "Parete dove la foto è nera: più spessa = meno luce.", rng=(0.4, 6, 0.1)),
-        Spec("relief_side", "Rilievo", "outer = rilievo fuori, liscia dentro; "
-             "inner = liscia fuori, rilievo dentro.", kind="choice",
-             choices=("outer", "inner")),
-    ]),
     ("Posizione della foto", [
         Spec("lat_max", "Bordo alto (°)", "Latitudine del bordo alto della foto "
              "(90 = polo in alto). Sopra ~55° la copre il tappo.", rng=(-89, 90, 1),
@@ -82,6 +69,25 @@ SPHERE_SECTIONS: list[tuple[str, list[Spec]]] = [
              kind="choice", choices=("crop", "stretch", "contain")),
         Spec("zoom", "Zoom", "Ingrandisce il centro della foto (1.5 = 150%): toglie i "
              "bordi, stessa dimensione sulla palla.", rng=(1, 4, 0.05), slider=True),
+        Spec("pan_x", "Sposta ← → (%)", "Sposta la foto nel suo riquadro quando zoom o "
+             "ritaglio ne tagliano una parte: % del margine, + = a destra, 0 = centrata. "
+             "Senza margine orizzontale non fa niente.", rng=(-100, 100, 5), slider=True),
+        Spec("pan_y", "Sposta ↓ ↑ (%)", "Come sopra, in verticale: + = in alto.",
+             rng=(-100, 100, 5), slider=True),
+    ]),
+    ("Palla", [
+        Spec("diameter", "Diametro (mm)", "Diametro esterno della palla liscia.",
+             rng=(30, 150, 1)),
+        Spec("base_thickness", "Parete liscia (mm)",
+             "Spessore della palla fuori dalla foto; il rilievo parte da qui.",
+             rng=(0.4, 5, 0.1)),
+        Spec("min_thickness", "Spessore bianco (mm)",
+             "Parete dove la foto è bianca: più sottile = più luce.", rng=(0.2, 5, 0.1)),
+        Spec("max_thickness", "Spessore nero (mm)",
+             "Parete dove la foto è nera: più spessa = meno luce.", rng=(0.4, 6, 0.1)),
+        Spec("relief_side", "Rilievo", "outer = rilievo fuori, liscia dentro; "
+             "inner = liscia fuori, rilievo dentro.", kind="choice",
+             choices=("outer", "inner")),
     ]),
     ("Tono", [
         Spec("gamma", "Gamma", "< 1 schiarisce, > 1 scurisce.", rng=(0.2, 3, 0.05)),
@@ -258,7 +264,7 @@ def run_gui(workdir: Path) -> None:
     import numpy as np
     from PIL import ImageTk
 
-    from litho_sphere.image import load_grayscale
+    from litho_sphere.image import load_grayscale, pan_room
     from litho_sphere.preview import PreviewRenderer, icon, shrink
 
     no_photo = np.ones((2, 2), dtype=np.float32)  # placeholder ball (same object: cached)
@@ -358,6 +364,7 @@ def run_gui(workdir: Path) -> None:
         def _build(self) -> None:
             root = self.root
             self.hint = tk.StringVar(value="Passa sopra un parametro per la spiegazione.")
+            self.pan_info = tk.StringVar()
             main = ttk.Frame(root, padding=8)
             main.pack(fill="both", expand=True)
             left = ttk.Frame(main)
@@ -455,6 +462,8 @@ def run_gui(workdir: Path) -> None:
                     self._section(page.inner, sec, specs,
                                   {s.name: raw.get(s.name, getattr(d, s.name)) for s in specs},
                                   self.params)
+                    if sec == "Posizione della foto":
+                        self._pan_pad(page.inner)
                 if title != "Palla e foto":
                     self.adv_pages.append(page)
                 else:
@@ -510,6 +519,38 @@ def run_gui(workdir: Path) -> None:
             sb.pack(side="right", fill="y")
             self._built = True
             self.show_advanced()
+
+        def _pan_pad(self, parent) -> None:
+            """Arrow buttons that move the photo inside its area (pan_x / pan_y)."""
+            row = ttk.Frame(parent)
+            row.pack(fill="x", padx=6, pady=(0, 4))
+            ttk.Label(row, text="Sposta la foto").pack(side="left", padx=(0, 6))
+            for text, key, step in (("←", "pan_x", -PAN_STEP), ("→", "pan_x", PAN_STEP),
+                                    ("↑", "pan_y", PAN_STEP), ("↓", "pan_y", -PAN_STEP)):
+                b = ttk.Button(row, text=text, width=3,
+                               command=lambda k=key, d=step: self.nudge(k, d))
+                b.pack(side="left", padx=1)
+            ttk.Button(row, text="Centra", command=self.center_photo).pack(
+                side="left", padx=(6, 0))
+            ttk.Label(row, textvariable=self.pan_info, foreground="#666").pack(
+                side="left", padx=(8, 0))
+            for w in row.pack_slaves():
+                w.bind("<Enter>", lambda e: self.hint.set(
+                    f"Sposta la foto nel suo riquadro sulla palla ({PAN_STEP} % per clic). "
+                    "Funziona solo dove zoom o ritaglio (Adatta = crop) tagliano via una "
+                    "parte della foto: il margine disponibile è scritto qui accanto."))
+
+        def nudge(self, key: str, delta: float) -> None:
+            p = self.params[key]
+            try:
+                v = p.get()
+            except ValueError:
+                v = 0.0
+            p.var.set(Param.fmt(float(max(-100, min(100, v + delta)))))
+
+        def center_photo(self) -> None:
+            for k in ("pan_x", "pan_y"):
+                self.params[k].reset()
 
         def _cap_options(self, parent) -> None:
             """The two cap checkboxes, always visible under the tabs (the cap
@@ -844,6 +885,12 @@ def run_gui(workdir: Path) -> None:
             parts.append(f"~{info.triangles / 1e6:.1f} M triangoli "
                          f"(~{info.triangles * 50 / 1e6:.0f} MB)")
             self.info.set(" · ".join(parts))
+            if b is no_photo:
+                self.pan_info.set("")
+            else:
+                rx, ry = pan_room(*b.shape, cfg)
+                self.pan_info.set(f"margine ↔ {rx:.0%} · ↕ {ry:.0%}" if max(rx, ry) >= 0.005
+                                  else "foto intera: niente da spostare")
             self.warn.set("\n".join(f"⚠ {w}" for w in info.warnings))
 
         # ------------------------------------------------------------ generate

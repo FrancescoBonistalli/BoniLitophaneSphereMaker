@@ -25,6 +25,8 @@ lon_center = 0.0     # where the centre of the first copy sits (deg)
 fit        = "crop"  # "crop" | "stretch" | "contain" (whole photo, white around it)
 zoom       = 1.0     # zoom into the photo centre before placing it (1.5 = 150%: trims
                      #   the borders, keeps the photo's shape and size on the ball)
+pan_x      = 0.0     # move the photo inside its area when zoom/crop leave a margin (%, -100..100, + = right)
+pan_y      = 0.0     # same, vertically (%, -100..100, + = up)
 
 [tone]
 gamma    = 1.0     # < 1 brightens, > 1 darkens the photo

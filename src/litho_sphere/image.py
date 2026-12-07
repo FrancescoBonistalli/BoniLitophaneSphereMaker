@@ -63,6 +63,36 @@ def contain_config(cfg: SphereConfig, height: int, width: int) -> SphereConfig:
     return replace(new, fit="stretch")
 
 
+def crop_window(h: int, w: int, cfg: SphereConfig) -> tuple[int, int, int, int]:
+    """Part of an h x w photo that zoom + fit keep: (y0, x0, rows, cols).
+
+    Its size is what apply_zoom() then fit_to_region() would keep; pan_x /
+    pan_y place it in the photo instead of centring it (percent of the free
+    margin: +100 x = photo moved fully right on the ball, i.e. its left edge
+    kept; +100 y = moved fully up, its bottom edge kept).
+    """
+    rows, cols = h, w
+    if cfg.zoom > 1.0:
+        rows, cols = max(1, round(h / cfg.zoom)), max(1, round(w / cfg.zoom))
+    if cfg.fit == "crop":
+        want = target_aspect(cfg)
+        if cols / rows > want:
+            cols = max(1, round(rows * want))
+        else:
+            rows = max(1, round(cols / want))
+    # pan 0 = the centre crop of apply_zoom + fit_to_region (within 1 px)
+    x0 = int((1 - cfg.pan_x / 100) / 2 * (w - cols))
+    y0 = int((1 + cfg.pan_y / 100) / 2 * (h - rows))
+    return y0, x0, rows, cols
+
+
+def pan_room(h: int, w: int, cfg: SphereConfig) -> tuple[float, float]:
+    """Fraction of the photo's width and height left out by zoom + fit: how
+    far pan_x / pan_y can move it (0 = they have no effect)."""
+    _, _, rows, cols = crop_window(h, w, cfg)
+    return 1 - cols / w, 1 - rows / h
+
+
 def fit_to_region(brightness: np.ndarray, cfg: SphereConfig) -> np.ndarray:
     """Centre-crop the photo to the region's aspect ratio (if cfg.fit == 'crop')."""
     if cfg.fit == "contain":
@@ -93,7 +123,7 @@ def adjust_tone(brightness: np.ndarray, cfg: SphereConfig) -> np.ndarray:
 def prepare_image(
     source: str | Path | np.ndarray, cfg: SphereConfig
 ) -> tuple[np.ndarray, SphereConfig]:
-    """Full image pipeline: load -> zoom -> fit -> tone.
+    """Full image pipeline: load -> zoom + fit + pan (crop_window) -> tone.
 
     `source` is a file path or a brightness array in [0, 1] (rows, cols).
     Returns the processed brightness and the effective config (differs from
@@ -103,7 +133,8 @@ def prepare_image(
         brightness = source.astype(np.float32)
     else:
         brightness = load_grayscale(source)
-    brightness = apply_zoom(brightness, cfg.zoom)
+    y0, x0, rows, cols = crop_window(*brightness.shape, cfg)
+    brightness = brightness[y0 : y0 + rows, x0 : x0 + cols]
     if cfg.fit == "contain":
-        cfg = contain_config(cfg, *brightness.shape)
-    return adjust_tone(fit_to_region(brightness, cfg), cfg), cfg
+        cfg = contain_config(cfg, rows, cols)
+    return adjust_tone(brightness, cfg), cfg

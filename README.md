@@ -42,6 +42,7 @@ Main options (`uv run litho-sphere --help` for all; every default value is in
 | `--faces` | 2 | copies of the photo around the ball (front + back) |
 | `--lon-span` | 180 | photo width per face (deg, max 360 / faces) |
 | `--zoom` | 1 | zoom into the photo centre (1.5 = 150%), trims borders |
+| `--pan-x` / `--pan-y` | 0 / 0 | move the photo inside its area where zoom/crop leave a margin (%, + = right / up) |
 | `--fit` | crop | `crop` / `stretch` / `contain` (whole photo, white around) |
 | `--relief-side` | outer | relief on the outside or inside |
 | `--gamma`, `--contrast`, `--invert` | | tone adjustments |

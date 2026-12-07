@@ -25,6 +25,9 @@ Output format: binary **STL**.
   `image.contain_config()` once the photo size is known: it returns an
   effective config (smaller lon_span or lat band) — use
   `build_sphere_with_config()` / `prepare_image()` to get it.
+- `zoom` + `fit=crop` + `pan_x`/`pan_y` are one crop: `image.crop_window()`
+  (pan = % of the margin left over, + = photo moves right / up on the ball;
+  `pan_room()` = that margin, shown next to the GUI arrow buttons).
 - Seen from outside, image left→right = increasing phi on every face
   (do not mirror; covered by `test_image_not_mirrored_from_outside`).
 - Thickness: the plain ball has `base_thickness` (default 1.6) and its outer

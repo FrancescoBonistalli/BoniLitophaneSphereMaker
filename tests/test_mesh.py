@@ -264,3 +264,43 @@ def test_zoom_trims_borders_keeps_shape():
     assert eff2.lon_span == pytest.approx(eff1.lon_span, rel=0.01)
     with pytest.raises(ValueError):
         SphereConfig(zoom=0.5)
+
+
+def test_pan_moves_kept_window():
+    from litho_sphere.image import (apply_zoom, crop_window, fit_to_region, pan_room,
+                                    prepare_image)
+
+    img = np.tile(np.linspace(0, 1, 400, dtype=np.float32), (300, 1))  # dark left
+    # Centred by default: same as the old zoom + centre crop.
+    out, _ = prepare_image(img, SphereConfig(zoom=1.5, fit="stretch"))
+    assert np.allclose(out, apply_zoom(img, 1.5))
+    for h, w in ((301, 400), (300, 401), (299, 777)):
+        for fit in ("crop", "stretch"):
+            cfg = SphereConfig(zoom=1.3, fit=fit)
+            y0, x0, r, c = crop_window(h, w, cfg)
+            ref = fit_to_region(apply_zoom(np.zeros((h, w)), 1.3), cfg).shape
+            assert (r, c) == ref
+            old_x = (w - round(w / 1.3)) // 2 + (round(w / 1.3) - c) // 2
+            old_y = (h - round(h / 1.3)) // 2 + (round(h / 1.3) - r) // 2
+            assert abs(x0 - old_x) <= 1 and abs(y0 - old_y) <= 1  # centred as before
+
+    def kept(**kw):
+        return crop_window(300, 400, SphereConfig(**kw))
+
+    y0, x0, r, c = kept(zoom=2.0, fit="stretch", pan_x=100, pan_y=100)
+    assert (x0, y0 + r) == (0, 300)  # left edge and bottom edge kept
+    y0, x0, r, c = kept(zoom=2.0, fit="stretch", pan_x=-100, pan_y=-100)
+    assert (x0 + c, y0) == (400, 0)  # right edge and top edge kept
+    y0, x0, r, c = kept(zoom=2.0, fit="stretch", pan_x=50)
+    assert x0 == 50  # (1 - 0.5) / 2 * margin 200
+
+    # crop: 2:1 area on a 4:3 photo -> only vertical room; zoom adds both.
+    assert pan_room(300, 400, SphereConfig()) == pytest.approx((0, 1 / 3), abs=0.01)
+    rx, ry = pan_room(300, 400, SphereConfig(zoom=2.0))
+    assert rx == pytest.approx(0.5, abs=0.01) and ry == pytest.approx(2 / 3, abs=0.01)
+    # Moved right on the ball = the photo's left (dark) part is shown.
+    left, _ = prepare_image(img, SphereConfig(zoom=2.0, pan_x=100))
+    right, _ = prepare_image(img, SphereConfig(zoom=2.0, pan_x=-100))
+    assert left.mean() < right.mean()
+    with pytest.raises(ValueError):
+        SphereConfig(pan_x=150)

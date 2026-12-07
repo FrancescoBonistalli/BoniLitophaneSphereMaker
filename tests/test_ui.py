@@ -83,6 +83,8 @@ def test_jobs_options(tmp_path):
     assert jobs[2].argv[-6:] == ["-o", str(tmp_path / "x_lid.stl"), "--cut-diameter", "42",
                                  "--neck-hole-diameter", "14"]
     assert len(build_jobs(Path("p.jpg"), "x", defaults, None, False, tmp_path)) == 1
+    jobs = build_jobs(Path("p.jpg"), "x", {**defaults, "pan_y": -30.0}, None, False, tmp_path)
+    assert jobs[0].argv[-2:] == ["--pan-y", "-30"]
 
 
 def test_jobs_run(tmp_path):
@@ -176,6 +178,11 @@ def test_window_opens(tmp_path, monkeypatch):
         app.params["diameter"].var.set("abc")
         app.update_preview()
         seen["bad"] = app.warn.get()
+        app.nudge("pan_x", ui.PAN_STEP)
+        app.nudge("pan_y", -ui.PAN_STEP)
+        seen["pan"] = (app.params["pan_x"].get(), app.params["pan_y"].get())
+        app.center_photo()
+        seen["pan"] += (app.params["pan_x"].get(),)
         app.view_lon.set(100)
         app.view_elev.set(50)
         app.reset_view()
@@ -189,6 +196,7 @@ def test_window_opens(tmp_path, monkeypatch):
         pytest.skip(f"no usable display: {e}")
     assert seen["image"] and "tagliata via" in seen["warn"] and "non è un numero" in seen["bad"]
     assert seen["view"] == (ui.VIEW_LON, ui.VIEW_ELEV)
+    assert seen["pan"] == (ui.PAN_STEP, -ui.PAN_STEP, 0.0)
     assert (seen["flip_off"], seen["flip_on"]) == ("disabled", "normal")
     assert seen["hidden"] and seen["note"] and seen["shown"]
     assert seen["preset"] == ("70", "42", True, ["prova"])

@@ -51,6 +51,11 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--zoom", type=float, default=d.zoom,
                    help="zoom into the photo centre, e.g. 1.5 = 150%%: trims the "
                         "borders, same size on the ball")
+    g.add_argument("--pan-x", type=float, default=d.pan_x,
+                   help="move the photo inside its area when zoom/crop leave a margin: "
+                        "%% of the margin, -100..100, + = right")
+    g.add_argument("--pan-y", type=float, default=d.pan_y,
+                   help="same, vertically (+ = up)")
 
     g = p.add_argument_group("tone")
     g.add_argument("--gamma", type=float, default=d.gamma)
@@ -82,6 +87,8 @@ def main(argv: list[str] | None = None) -> int:
             lon_center=args.lon_center,
             fit=args.fit,
             zoom=args.zoom,
+            pan_x=args.pan_x,
+            pan_y=args.pan_y,
             gamma=args.gamma,
             contrast=args.contrast,
             invert=args.invert,

@@ -101,6 +101,16 @@ class SphereConfig:
     the photo keeps its size on the ball; it's a quick way to trim borders.
     1 = no zoom."""
 
+    pan_x: float = _D["pan_x"]
+    """Horizontal position of the kept part of the photo when zoom or crop
+    cut some of it away, in percent of that margin: 0 = centred, +100 = photo
+    moved fully right on the ball (its left edge is kept), -100 = fully left.
+    No effect when nothing is cut horizontally."""
+
+    pan_y: float = _D["pan_y"]
+    """Like pan_x, vertically: +100 = photo moved fully up (its bottom edge is
+    kept), -100 = fully down."""
+
     # --- Image tone ----------------------------------------------------------
     gamma: float = _D["gamma"]
     """Gamma applied to brightness before mapping to thickness."""
@@ -162,6 +172,8 @@ class SphereConfig:
             raise ValueError("smooth_resolution must be >= resolution")
         if self.zoom < 1.0:
             raise ValueError("zoom must be >= 1 (1 = no zoom, 1.5 = 150%)")
+        if not (-100.0 <= self.pan_x <= 100.0 and -100.0 <= self.pan_y <= 100.0):
+            raise ValueError("pan_x and pan_y must be in [-100, 100]")
         if self.gamma <= 0 or self.contrast <= 0:
             raise ValueError("gamma and contrast must be > 0")
 

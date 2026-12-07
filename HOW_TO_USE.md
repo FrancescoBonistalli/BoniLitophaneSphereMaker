@@ -62,6 +62,7 @@ Not yet verified on a full ball: so far only the top part + lid were printed.
 | `--lon-center` | 0 | rotate the photos around the ball (deg) |
 | `--fit` | crop | `crop` / `stretch` / `contain` (see below) |
 | `--zoom` | 1 | zoom into the photo centre (1.5 = 150%): trims borders, same size on the ball |
+| `--pan-x` `--pan-y` | 0 / 0 | move the photo inside its area when zoom/crop cut part of it (% of the margin, -100..100, + = right / up) |
 | `--contrast` `--gamma` `--invert` | 1 / 1 / off | tone tweaks |
 | `--resolution` | 0.1 | detail (mm); 0.1 ≈ 180 MB / 4 s, 0.2 ≈ 46 MB / 1.5 s |
 
@@ -108,4 +109,6 @@ bottom edge (sphere geometry); a smaller height (±35) reduces this.
 ## Tips
 
 - Too much background around the subject → `--zoom 1.3` (or 1.5, 2 ...).
+- Subject not centred → after zoom (or with `crop`) move it with `--pan-x` / `--pan-y`
+  (e.g. `--pan-x 60` keeps more of the left side, so the photo moves right).
 - Low-contrast photo → `--contrast 1.3`. Too dark → `--gamma 0.8`.
