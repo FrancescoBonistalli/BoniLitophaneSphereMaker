@@ -33,6 +33,8 @@ WM_CLASS = "litho-sphere"  # Tk window class: the menu entry matches "Litho-sphe
 VIEW_LON, VIEW_ELEV = 0.0, 15.0  # start view: front face, a bit from above (deg)
 VIEW_SNAP = 4.0  # view sliders snap to the start view within this (deg)
 PAN_STEP = 10  # arrow buttons move the photo by this much (% of the margin)
+UI_SCALES = (0.75, 1.0, 1.25)  # "Interfaccia" zoom choices (fonts, text width, preview)
+WRAP = 520  # wrap width of the long texts on the right at 100 % (px)
 PRESETS_DIR = "presets"  # named settings, in the work folder
 PRESET_OPTIONS = ("use_cap", "flip", "keep_ball")  # GUI checkboxes saved with a preset
 PHOTO_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".gif"}
@@ -260,6 +262,7 @@ def load_preset(path: Path) -> dict[str, dict]:
 def run_gui(workdir: Path) -> None:
     import tkinter as tk
     from tkinter import filedialog, messagebox, simpledialog, ttk
+    from tkinter import font as tkfont
 
     import numpy as np
     from PIL import ImageTk
@@ -353,9 +356,19 @@ def run_gui(workdir: Path) -> None:
             root.title("Litho Sphere — palline litofania")
             self._icon = ImageTk.PhotoImage(icon(64))
             root.iconphoto(True, self._icon)
-            self.size = max(360, min(640, root.winfo_screenheight() - 260))
+            self.full_size = max(360, min(640, root.winfo_screenheight() - 260))
+            self.size = self.full_size
+            # Named fonts at 100 % (+ the log's), scaled by set_ui_scale().
+            self.log_font = tkfont.Font(
+                root, family=tkfont.nametofont("TkFixedFont").actual("family"), size=9)
+            self._fonts = [(f, int(f.cget("size")))
+                           for f in [*(tkfont.nametofont(n) for n in tkfont.names(root)
+                                       if n.startswith("Tk")), self.log_font]]
+            self._wrapped: list[tuple[ttk.Label, str]] = []  # (label, "preview" | "right")
+            self.ui_scale = tk.StringVar()
             self._build()
             self.refresh_photos()
+            self.set_ui_scale(load_ui_scale(), save=False)
             self.schedule_preview()
             root.protocol("WM_DELETE_WINDOW", self.on_close)
             root.after(100, self._poll)
@@ -390,14 +403,15 @@ def run_gui(workdir: Path) -> None:
             view.columnconfigure(1, weight=1)
             self.info = tk.StringVar()
             self.warn = tk.StringVar()
-            ttk.Label(left, textvariable=self.info, wraplength=self.size,
-                      justify="left").pack(fill="x", pady=(6, 0))
-            ttk.Label(left, textvariable=self.warn, wraplength=self.size, justify="left",
-                      foreground="#c25a00").pack(fill="x")
-            ttk.Label(left, text="Blu: bordo della foto. Scuro sotto il coperchio: "
-                      "la base interna del tappo, lì non passa luce (arancione se c'è "
-                      "foto).", wraplength=self.size, foreground="#666",
-                      justify="left").pack(fill="x", pady=(4, 0))
+            for lab, pad in (
+                    (ttk.Label(left, textvariable=self.info, justify="left"), (6, 0)),
+                    (ttk.Label(left, textvariable=self.warn, justify="left",
+                               foreground="#c25a00"), 0),
+                    (ttk.Label(left, text="Blu: bordo della foto. Scuro sotto il coperchio: "
+                               "la base interna del tappo, lì non passa luce (arancione se "
+                               "c'è foto).", foreground="#666", justify="left"), (4, 0))):
+                lab.pack(fill="x", pady=pad)
+                self._wrapped.append((lab, "preview"))
 
             # Right: named settings + photo chooser.
             top = ttk.Frame(right)
@@ -437,6 +451,18 @@ def run_gui(workdir: Path) -> None:
             adv = ttk.Checkbutton(bar, text="Avanzate", variable=self.advanced,
                                   command=self.show_advanced)
             adv.pack(side="right")
+            zoom = ttk.Combobox(bar, textvariable=self.ui_scale, state="readonly", width=6,
+                                values=[f"{s:.0%}" for s in UI_SCALES])
+            zoom.pack(side="right", padx=(0, 12))
+            zoom.bind("<<ComboboxSelected>>", lambda e: self.set_ui_scale(
+                float(self.ui_scale.get().rstrip("%")) / 100))
+            zlab = ttk.Label(bar, text="Interfaccia")
+            zlab.pack(side="right", padx=(0, 4))
+            for w in (zoom, zlab):
+                w.bind("<Enter>", lambda e: self.hint.set(
+                    "Interfaccia: ingrandisce o rimpicciolisce testi e finestra (a 75 % "
+                    "anche l'anteprima, per gli schermi piccoli). Resta salvata per le "
+                    "prossime volte."))
             adv.bind("<Enter>", lambda e: self.hint.set(
                 "Avanzate: mostra le schede «Tono e mesh» e «Tappo luce». Nascoste, i "
                 "loro valori valgono lo stesso (predefiniti, o quelli delle impostazioni "
@@ -482,8 +508,9 @@ def run_gui(workdir: Path) -> None:
                               {s.name: getattr(cd, s.name) for s in specs}, self.cap_params)
 
             self._cap_options(right)
-            ttk.Label(right, textvariable=self.hint, wraplength=520, foreground="#444",
-                      justify="left").pack(fill="x")
+            lab = ttk.Label(right, textvariable=self.hint, foreground="#444", justify="left")
+            lab.pack(fill="x")
+            self._wrapped.append((lab, "right"))
 
             # Generate.
             gen = ttk.LabelFrame(right, text="Genera", padding=6)
@@ -507,18 +534,37 @@ def run_gui(workdir: Path) -> None:
             self.progress = ttk.Progressbar(gen, mode="indeterminate")
             self.progress.grid(row=2, column=0, columnspan=4, sticky="ew", pady=(6, 0))
             self.status = tk.StringVar(value=f"Cartella di lavoro: {self.workdir}")
-            ttk.Label(gen, textvariable=self.status, wraplength=520, justify="left").grid(
-                row=3, column=0, columnspan=4, sticky="w")
+            lab = ttk.Label(gen, textvariable=self.status, justify="left")
+            lab.grid(row=3, column=0, columnspan=4, sticky="w")
+            self._wrapped.append((lab, "right"))
             logf = ttk.Frame(gen)
             logf.grid(row=4, column=0, columnspan=4, sticky="nsew", pady=(4, 0))
             self.log = tk.Text(logf, height=9, width=64, wrap="none",
-                               font=("TkFixedFont", 9), state="disabled")
+                               font=self.log_font, state="disabled")
             sb = ttk.Scrollbar(logf, orient="vertical", command=self.log.yview)
             self.log.configure(yscrollcommand=sb.set)
             self.log.pack(side="left", fill="both", expand=True)
             sb.pack(side="right", fill="y")
             self._built = True
             self.show_advanced()
+
+        def set_ui_scale(self, scale: float, save: bool = True) -> None:
+            """Interface zoom: fonts, wrap widths and (below 100 %) the preview."""
+            for f, size in self._fonts:
+                # Tk sizes: > 0 points, < 0 pixels; keep the sign, never 0.
+                new = round(abs(size) * scale) or 1
+                f.configure(size=new if size > 0 else -new)
+            self.size = round(self.full_size * min(scale, 1.0))
+            for lab, kind in self._wrapped:
+                lab.configure(wraplength=self.size if kind == "preview" else round(WRAP * scale))
+            self._tkimg = None  # preview size may have changed: new Tk image
+            self.ui_scale.set(f"{scale:.0%}")
+            self.schedule_preview()
+            if save:
+                try:
+                    save_ui_scale(scale)
+                except OSError as e:
+                    self.status.set(f"Zoom interfaccia non salvato: {e}")
 
         def _pan_pad(self, parent) -> None:
             """Arrow buttons that move the photo inside its area (pan_x / pan_y)."""
@@ -1006,6 +1052,33 @@ def run_gui(workdir: Path) -> None:
         ttk.Style(root).theme_use("clam")
     root.app = App(root)  # reachable for scripted checks
     root.mainloop()
+
+
+def _settings_file() -> Path:
+    base = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+    return base / "litho-sphere" / "ui.json"
+
+
+def load_ui_scale() -> float:
+    """Interface zoom saved by the last session (1.0 if none / unreadable)."""
+    try:
+        v = float(json.loads(_settings_file().read_text(encoding="utf-8"))["ui_scale"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return 1.0
+    return v if v in UI_SCALES else 1.0
+
+
+def save_ui_scale(scale: float) -> None:
+    f = _settings_file()
+    try:
+        data = json.loads(f.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            data = {}
+    except (OSError, ValueError):
+        data = {}
+    data["ui_scale"] = scale
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
 
 
 def _log_file() -> Path:

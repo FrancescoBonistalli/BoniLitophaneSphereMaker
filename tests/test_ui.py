@@ -142,6 +142,7 @@ def test_desktop_entry(tmp_path):
                     reason="no display")
 def test_window_opens(tmp_path, monkeypatch):
     tk = pytest.importorskip("tkinter")
+    from tkinter import font as tkfont
     from tkinter import simpledialog as ui_simpledialog
 
     from litho_sphere import ui
@@ -183,12 +184,22 @@ def test_window_opens(tmp_path, monkeypatch):
         seen["pan"] = (app.params["pan_x"].get(), app.params["pan_y"].get())
         app.center_photo()
         seen["pan"] += (app.params["pan_x"].get(),)
+        app.params["diameter"].reset()
+        before = tkfont.nametofont("TkDefaultFont").cget("size")
+        app.set_ui_scale(1.25)
+        seen["scale"] = (abs(tkfont.nametofont("TkDefaultFont").cget("size")) /
+                         abs(before), ui.load_ui_scale())
+        app.set_ui_scale(0.75)
+        app.update_preview()
+        seen["small"] = (app._tkimg.width(), app.full_size, app.ui_scale.get())
+        app.set_ui_scale(1.0)
         app.view_lon.set(100)
         app.view_elev.set(50)
         app.reset_view()
         seen["view"] = (app.view_lon.get(), app.view_elev.get())
         self.destroy()
 
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setattr(tk.Tk, "mainloop", mainloop)
     try:
         ui.run_gui(tmp_path)  # no photos/: placeholder ball
@@ -196,6 +207,10 @@ def test_window_opens(tmp_path, monkeypatch):
         pytest.skip(f"no usable display: {e}")
     assert seen["image"] and "tagliata via" in seen["warn"] and "non è un numero" in seen["bad"]
     assert seen["view"] == (ui.VIEW_LON, ui.VIEW_ELEV)
+    assert seen["scale"][0] == pytest.approx(1.25, abs=0.1) and seen["scale"][1] == 1.25
+    w, full, label = seen["small"]
+    assert w == round(full * 0.75) and label == "75%"
+    assert ui.load_ui_scale() == 1.0  # last choice saved
     assert seen["pan"] == (ui.PAN_STEP, -ui.PAN_STEP, 0.0)
     assert (seen["flip_off"], seen["flip_on"]) == ("disabled", "normal")
     assert seen["hidden"] and seen["note"] and seen["shown"]
