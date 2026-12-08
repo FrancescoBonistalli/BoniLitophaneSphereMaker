@@ -11,5 +11,7 @@ output/*
 !output/.gitkeep
 photos/*
 !photos/.gitkeep
+presets/*
+!presets/.gitkeep
 *.stl
 *.3mf
