@@ -44,6 +44,10 @@ cut away and from 55° it is backed by the cap's inner base (default
 `uv run litho-cap --help`, `uv run litho-lid --help`; defaults in
 [`src/litho_sphere/cap_defaults.toml`](src/litho_sphere/cap_defaults.toml).
 
+The photo's top edge (cap side) doesn't end with a step: dark relief there
+rises as a ramp, at `--top-edge-angle` (default 30°) above horizontal when
+printed upside down, so nothing hangs in the air (dark areas right at that
+edge fade over ~4 mm; 0 = horizontal ledge, shortest).
 Printed upside down, the outside of the upper half faces down and comes out
 slightly rough (the inside is smooth; the STL is fine). In the slicer: walls
 inner then outer, slow down + full fan on overhangs, outer wall 40-50 mm/s.

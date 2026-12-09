@@ -35,6 +35,13 @@ Output format: binary **STL**.
   (carved below the base), black → `max_thickness` (stands out above it).
 - `relief_side="outer"`: inside is a smooth sphere of radius `R - base`.
   `"inner"`: outside is a smooth sphere of radius `R`, relief carved inside.
+- Top edge ramp (outer relief): printed upside down, relief standing out
+  right at the photo's top edge would be a radial step pointing down into the
+  air (strands). `ThicknessField` caps it at `base + k * distance from the
+  edge`, k = `mapping.top_edge_slope` = cot(lat_max + top_edge_angle), so the
+  surface rises at >= `top_edge_angle` above horizontal in print (default 30
+  = the plain wall's slope at the cap cut). Carved areas, inner relief, a top
+  edge in the lower half: no ramp. Test: `test_top_edge_ramp_*`.
 - Surfaces are stacks of rings (constant theta). Ring vertex counts are
   `base_count >> s` (base_count multiple of 64), so neighbouring rings always
   have a power-of-two ratio and `stitch()` joins them gap-free. Counts shrink
@@ -63,10 +70,11 @@ Output format: binary **STL**.
 - New parameters: default value in `defaults.toml` (with a comment), field in
   `SphereConfig` as `= _D["name"]` (with docstring + validation), option in
   `cli.py`. Import fails if the toml and the dataclass get out of sync.
-- Don't commit photos or STLs.
+- Don't commit photos, STLs or presets.
 - Folders: `photos/` = input photos, `output/` = production (balls, caps,
   lid), `output/test/` = test/prototype outputs, `presets/` = GUI named
-  settings (small TOML, not ignored by git). Tests write to pytest's
+  settings (small TOML). Their content is gitignored; each holds a tracked
+  `.gitkeep` so a clone has the empty folders. Tests write to pytest's
   `tmp_path`, never to `output/`.
 
 ## Open topics / roadmap
@@ -83,11 +91,11 @@ Output format: binary **STL**.
 - **GUI**: done for Linux (see "GUI" below). Possible follow-ups: a 3D
   preview, restoring the last session's parameters at startup, a one-line remote install (curl
   from GitHub, `docs/local-ui-plan.md`).
-- **Windows version** (TODO): same Python code; `.exe` with PyInstaller wrapped
-  in an installer (e.g. Inno Setup) -> Start menu + "Installed apps" entry with
-  uninstall; enable DPI awareness for Tkinter (else blurry on HiDPI); test on
-  a real Windows PC. The FreeCAD prototype script stays Linux-only (flatpak),
-  the GUI doesn't need it.
+- **Windows version** (TODO, plan agreed, don't start without a request):
+  `docs/windows-plan.md` — PyInstaller (onedir) + Inno Setup per-user
+  installer, built by GitHub Actions on Windows; code changes needed first
+  (Generate via exe subcommands when frozen, Documents work folder, os.startfile,
+  DPI awareness, bundled toml); test on a real Windows PC.
 
 ## GUI (`litho-ui`, `ui.py`, `preview.py`, `desktop.py`)
 

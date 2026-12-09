@@ -230,4 +230,31 @@ class ThicknessField:
         ) * fy
         # TODO: optional cos(lat) compensation for the equirectangular stretch
         # towards the poles; smooth blend between image area and base.
-        return np.where(inside, brightness_to_thickness(b, cfg), cfg.base_thickness)
+        t = np.where(inside, brightness_to_thickness(b, cfg), cfg.base_thickness)
+        k = top_edge_slope(cfg)
+        if k is not None:  # ramp up from the top edge instead of a step
+            d = cfg.radius * np.radians(np.maximum(cfg.lat_max - lat, 0.0))
+            t = np.minimum(t, cfg.base_thickness + k * d)
+        return t
+
+
+def top_edge_slope(cfg: SphereConfig) -> float | None:
+    """Max rise (mm of extra thickness per mm along the surface) of the outer
+    relief below the photo's top edge, or None when no limit is needed.
+
+    The ball is printed upside down (cap on the bed). There, at latitude phi
+    > 0 the outward radial direction points down, so relief standing out of
+    the wall right at the top edge (a radial step) has its tip lower than its
+    root: it starts in the air and prints as strands. Going from the edge
+    towards the equator (= upwards when printing), a surface rising by k mm
+    per mm runs at `top_edge_angle` above horizontal when
+    k = cot(phi + top_edge_angle). Using phi = lat_max is safe: further from
+    the edge the latitude is lower, so the ramp only gets steeper.
+    Carved (light) areas and the 'inner' relief step the other way: no limit.
+    """
+    if cfg.relief_side != "outer":
+        return None
+    a = cfg.lat_max + cfg.top_edge_angle
+    if a <= 0:  # edge in the lower half: relief there rises upwards already
+        return None
+    return 1.0 / math.tan(math.radians(min(a, 85.0)))

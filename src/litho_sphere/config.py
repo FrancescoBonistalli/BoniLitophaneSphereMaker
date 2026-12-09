@@ -68,6 +68,16 @@ class SphereConfig:
     surface, dark areas stand out by up to max - base thickness.
     'inner': smooth outside of exactly `diameter`, relief inside."""
 
+    top_edge_angle: float = _D["top_edge_angle"]
+    """Outer relief only: dark relief at the photo's top edge (cap side) rises
+    from the plain wall as a ramp instead of a step. Printed upside down, a
+    step there would point down into the air (its tip lower than its root) and
+    print as loose strands. The ramp surface makes at least this angle above
+    horizontal in the print orientation: 0 = horizontal ledge (shortest
+    ramp), 30 = as steep as the plain ball at the cap cut (60 deg latitude),
+    higher = longer, gentler ramp (the photo's top dark areas fade over a few
+    mm). See `mapping.top_edge_slope`."""
+
     # --- Image placement on the sphere ---------------------------------------
     lat_min: float = _D["lat_min"]
     """Lower latitude edge of the image (deg, -90 = bottom pole)."""
@@ -174,6 +184,8 @@ class SphereConfig:
             raise ValueError("zoom must be >= 1 (1 = no zoom, 1.5 = 150%)")
         if not (-100.0 <= self.pan_x <= 100.0 and -100.0 <= self.pan_y <= 100.0):
             raise ValueError("pan_x and pan_y must be in [-100, 100]")
+        if not 0.0 <= self.top_edge_angle <= 80.0:
+            raise ValueError("top_edge_angle must be in [0, 80]")
         if self.gamma <= 0 or self.contrast <= 0:
             raise ValueError("gamma and contrast must be > 0")
 

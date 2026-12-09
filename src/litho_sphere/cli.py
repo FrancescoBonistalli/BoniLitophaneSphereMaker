@@ -36,6 +36,10 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--base-thickness", type=float, default=d.base_thickness,
                    help="plain ball wall; photo goes thinner (light) / thicker (dark)")
     g.add_argument("--relief-side", choices=["outer", "inner"], default=d.relief_side)
+    g.add_argument("--top-edge-angle", type=float, default=d.top_edge_angle,
+                   help="dark relief at the photo's top edge rises as a ramp at this "
+                        "angle above horizontal when printed upside down (deg, 0 = "
+                        "horizontal ledge), not a step")
 
     g = p.add_argument_group("image placement (degrees)")
     g.add_argument("--lat-min", type=float, default=d.lat_min)
@@ -80,6 +84,7 @@ def main(argv: list[str] | None = None) -> int:
             max_thickness=args.max_thickness,
             base_thickness=args.base_thickness,
             relief_side=args.relief_side,
+            top_edge_angle=args.top_edge_angle,
             lat_min=args.lat_min,
             lat_max=args.lat_max,
             faces=args.faces,

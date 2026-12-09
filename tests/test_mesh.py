@@ -56,6 +56,54 @@ def test_relief_goes_both_ways_from_base(relief_side):
         assert r.max() == pytest.approx(r_in + cfg.max_thickness, abs=0.01)
 
 
+def _print_profile(cfg: SphereConfig, img: np.ndarray):
+    """Outer surface along a meridian from lat 60 down to the equator, in the
+    print orientation (upside down): angle of each step above horizontal."""
+    from litho_sphere.mapping import ThicknessField
+
+    lat = np.linspace(60, 0, 6001)
+    t = ThicknessField(img, cfg)(np.radians(90 - lat), np.zeros_like(lat))
+    r = cfg.radius - cfg.base_thickness + t
+    x, z = r * np.cos(np.radians(lat)), -r * np.sin(np.radians(lat))
+    return lat[1:], np.degrees(np.arctan2(np.diff(z), np.diff(x))), t
+
+
+@pytest.mark.parametrize("lat_max,angle", [(45, 30), (45, 0), (30, 15), (55, 25)])
+def test_top_edge_ramp_prints_upside_down(lat_max, angle, monkeypatch):
+    """Black relief at the photo's top edge rises as a ramp: printed upside
+    down the outer surface always goes up, at least `top_edge_angle` above
+    horizontal (a step would point down into the air: strands)."""
+    black = np.zeros((40, 80), dtype=np.float32)
+    cfg = SphereConfig(lat_max=lat_max, lat_min=-30, top_edge_angle=angle)
+    lat, ang, t = _print_profile(cfg, black)
+    near = lat < lat_max + 2  # the plain wall above it is the ball's own slope
+    assert ang[near].min() >= angle - 0.01
+    assert t[np.argmin(abs(lat - lat_max))] == pytest.approx(cfg.base_thickness, abs=0.01)
+    assert t[np.argmin(abs(lat - (lat_max - 10)))] == pytest.approx(cfg.max_thickness)
+    # Without the ramp the relief steps out radially: downwards when printing.
+    from litho_sphere import mapping
+
+    monkeypatch.setattr(mapping, "top_edge_slope", lambda cfg: None)
+    assert _print_profile(cfg, black)[1][near].min() < -lat_max + 1
+
+
+def test_top_edge_ramp_only_where_needed():
+    """White (carved) areas, the inner relief and a top edge in the lower
+    half need no ramp: the photo is untouched there."""
+    from litho_sphere.mapping import ThicknessField, top_edge_slope
+
+    white = np.ones((40, 80), dtype=np.float32)
+    edge = np.radians([90 - 44.9])
+    cfg = SphereConfig(lat_max=45, lat_min=-30)
+    assert ThicknessField(white, cfg)(edge, edge * 0)[0] == pytest.approx(cfg.min_thickness)
+    assert top_edge_slope(SphereConfig(relief_side="inner")) is None
+    assert top_edge_slope(SphereConfig(lat_min=-80, lat_max=-40, top_edge_angle=30)) is None
+    assert top_edge_slope(SphereConfig(lat_max=45, top_edge_angle=0)) == pytest.approx(1.0)
+    report = check_mesh(build_sphere(np.zeros((40, 160), np.float32),
+                                     SphereConfig(diameter=60, resolution=1.0)))
+    assert report.printable
+
+
 def test_invalid_config_rejected():
     with pytest.raises(ValueError):
         SphereConfig(min_thickness=3, max_thickness=1)

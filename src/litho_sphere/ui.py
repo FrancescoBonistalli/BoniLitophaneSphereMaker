@@ -102,6 +102,11 @@ SPHERE_SECTIONS: list[tuple[str, list[Spec]]] = [
              rng=(0.05, 1, 0.05)),
         Spec("smooth_resolution", "Risoluzione liscia (mm)", "Lato dei triangoli fuori "
              "dalla foto; 0 = automatica (4 × risoluzione).", rng=(0, 3, 0.1)),
+        Spec("top_edge_angle", "Rampa bordo alto (°)", "Il rilievo scuro sul bordo alto "
+             "della foto (lato tappo) sale a rampa invece che a gradino, così stampando a "
+             "testa in giù non sporge nel vuoto. Angolo della rampa sopra l'orizzontale, in "
+             "stampa: 0 = gradino orizzontale (più corto), 30 = come la palla al taglio del "
+             "tappo, più alto = rampa più lunga. Solo con rilievo outer.", rng=(0, 80, 5)),
     ]),
 ]
 
