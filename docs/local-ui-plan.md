@@ -115,15 +115,7 @@ Use a fresh VM or container (Fedora and Ubuntu):
 
 ## Windows version (TODO)
 
-Not started. The same Python code runs on Windows (numpy, trimesh, manifold3d,
-Pillow and Tkinter all work there); only the packaging differs:
-- `.exe` built with PyInstaller (or uv + a desktop shortcut);
-- wrapped in an installer (e.g. Inno Setup): Start menu entry, listed in
-  "Installed apps", with uninstall;
-- Tkinter: enable DPI awareness, or the window is blurry on HiDPI screens;
-- check on a real Windows PC: install, run, generate, uninstall.
-Estimate: ~2 h plus the Windows test. The FreeCAD prototype script is
-Linux-only (flatpak) and not needed by the GUI.
+See `docs/windows-plan.md`.
 
 ## Open questions
 
