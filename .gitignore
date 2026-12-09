@@ -14,4 +14,4 @@ photos/*
 presets/*
 !presets/.gitkeep
 *.stl
-*.3mf
+3mf/
