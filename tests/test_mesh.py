@@ -314,6 +314,34 @@ def test_zoom_trims_borders_keeps_shape():
         SphereConfig(zoom=0.5)
 
 
+def test_shadows_change_only_the_dark():
+    """shadows: > 0 black gets lighter, < 0 the dark tones get darker; tones
+    lighter than the limit don't change, their order is kept; > 0 limits the darkest wall also after the other tone
+    settings. Off by default; per-photo setting."""
+    from litho_sphere.config import PHOTO_KEYS
+    from litho_sphere.image import adjust_tone
+
+    b = np.linspace(0, 1, 1001, dtype=np.float32)[None, :]
+    assert np.allclose(adjust_tone(b, SphereConfig()), b, atol=1e-6)
+    out = adjust_tone(b, SphereConfig(shadows=50))[0]
+    assert out[0] == pytest.approx(0.2)
+    assert np.allclose(out[500:], b[0, 500:], atol=1e-6)
+    assert (np.diff(out) > 0).all()
+    for kw in ({"contrast": 2.0}, {"gamma": 2.0}, {"invert": True}):
+        assert adjust_tone(b, SphereConfig(shadows=50, **kw)).min() == pytest.approx(0.2)
+    assert adjust_tone(b, SphereConfig(shadows=100)).max() == pytest.approx(1.0)
+    for amount in (-50, -100):
+        out = adjust_tone(b, SphereConfig(shadows=amount))[0]
+        n = -amount * 10
+        assert out[0] == 0 and (out[1:n] < b[0, 1:n]).all()
+        assert np.allclose(out[n:], b[0, n:], atol=1e-6)
+        assert (np.diff(out) > 0).all()
+    assert "shadows" in PHOTO_KEYS
+    for bad in (-101, 101):
+        with pytest.raises(ValueError):
+            SphereConfig(shadows=bad)
+
+
 def test_pan_moves_kept_window():
     from litho_sphere.image import (apply_zoom, crop_window, fit_to_region, pan_room,
                                     prepare_image)

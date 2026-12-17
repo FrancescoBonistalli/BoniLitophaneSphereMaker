@@ -72,6 +72,7 @@ Not yet verified on a full ball: so far only the top part + lid were printed.
 | `--zoom` | 1 | zoom into the photo centre (1.5 = 150%): trims borders, same size on the ball |
 | `--pan-x` `--pan-y` | 0 / 0 | move the photo inside its area when zoom/crop cut part of it (% of the margin, -100..100, + = right / up) |
 | `--contrast` `--gamma` `--invert` | 1 / 1 / off | tone tweaks |
+| `--shadows` | 0 | change only the dark areas (−100 to 100 %): + = lighter, e.g. eyes that come out black, − = darker |
 | `--resolution` | 0.1 | detail (mm); 0.1 ≈ 180 MB / 4 s, 0.2 ≈ 46 MB / 1.5 s |
 
 All options: `uv run litho-sphere --help`
@@ -94,7 +95,8 @@ uv run litho-sphere photos/a.jpg photos/b.jpg photos/c.jpg \
 ```
 
 Every photo can have its own `lat_min`, `lat_max`, `lon_span` (max 360 /
-photos), `fit`, `zoom`, `pan_x`, `pan_y`, `gamma`, `contrast`, `invert`:
+photos), `fit`, `zoom`, `pan_x`, `pan_y`, `gamma`, `contrast`, `shadows`,
+`invert`:
 `--photo-param N KEY=VALUE` (N = 1 for the first photo, repeat as needed);
 the normal options are the value for the photos without their own. Not given,
 `lon_span` is capped at the sector (3 photos → 120°). Ball, thickness, mesh
@@ -122,6 +124,10 @@ it finds every one with the same name, puts them in the list with their
 settings, replacing the photos there (it asks first). If even one is missing
 it changes nothing and a popup lists the missing files. The photos themselves
 are not stored.
+
+**↺** next to the selected photo's name puts its settings back: as saved in
+the chosen preset if there is one, otherwise to the defaults (the pointer
+resting on it says which).
 
 ## Standard decorations
 
@@ -179,3 +185,7 @@ bottom edge (sphere geometry); a smaller height (±35) reduces this.
 - Subject not centred → after zoom (or with `crop`) move it with `--pan-x` / `--pan-y`
   (e.g. `--pan-x 60` keeps more of the left side, so the photo moves right).
 - Low-contrast photo → `--contrast 1.3`. Too dark → `--gamma 0.8`.
+- Eyes or other small areas much blacker than the rest → `--shadows 40`
+  (*Ombre* in the app, also per photo in *Più foto*); negative values make the
+  dark areas darker instead. Tones lighter than that percentage don't change;
+  high values make dark photos flat.

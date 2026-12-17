@@ -32,6 +32,7 @@ pan_y      = 0.0     # same, vertically (%, -100..100, + = up)
 [tone]
 gamma    = 1.0     # < 1 brightens, > 1 darkens the photo
 contrast = 1.0     # > 1 more contrast, < 1 less
+shadows  = 0.0     # only the dark areas, e.g. eyes: > 0 lighter, < 0 darker (%, -100..100, 0 = off)
 invert   = false   # true = negative lithophane
 
 [mesh]

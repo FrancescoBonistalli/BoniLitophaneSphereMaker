@@ -129,6 +129,14 @@ class SphereConfig:
     contrast: float = _D["contrast"]
     """Contrast multiplier around mid-grey."""
 
+    shadows: float = _D["shadows"]
+    """Change only the dark areas (percent, -100..100, 0 = off). > 0 lightens
+    them, so that e.g. the eyes don't come out as black spots in an otherwise
+    even photo (black -> 0.4 * shadows %); < 0 darkens them (black stays
+    black). Only tones darker than |shadows| % change. Applied last, so > 0
+    limits how dark the ball gets also after contrast, gamma and invert. See
+    `image.adjust_shadows`."""
+
     invert: bool = _D["invert"]
     """Invert brightness (negative lithophane)."""
 
@@ -189,6 +197,8 @@ class SphereConfig:
             raise ValueError("top_edge_angle must be in [0, 80]")
         if self.gamma <= 0 or self.contrast <= 0:
             raise ValueError("gamma and contrast must be > 0")
+        if not -100.0 <= self.shadows <= 100.0:
+            raise ValueError("shadows must be in [-100, 100]")
 
 
 # defaults.toml and SphereConfig must list exactly the same parameters.
@@ -200,7 +210,7 @@ if _missing:
 # Several photos around the ball (`photo_configs`): these settings can differ
 # from photo to photo; all the others (ball, mesh, lon_center) are shared.
 PHOTO_KEYS = ("lat_min", "lat_max", "lon_span", "fit", "zoom", "pan_x", "pan_y",
-              "gamma", "contrast", "invert")
+              "gamma", "contrast", "shadows", "invert")
 
 
 def photo_configs(cfg: SphereConfig, per_photo: Sequence[dict[str, Any]]) -> list[SphereConfig]:

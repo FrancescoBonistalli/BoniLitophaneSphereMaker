@@ -45,6 +45,8 @@ UI_SCALES = (0.75, 1.0, 1.25)  # "Interfaccia" zoom choices (fonts, text width, 
 WHEEL_EVENTS = tuple(f"<{m}{e}>" for m in ("", "Shift-", "Alt-", "Shift-Alt-", "Control-")
                      for e in ("MouseWheel", "Button-4", "Button-5")) + ("<TouchpadScroll>",)
 WRAP = 520  # wrap width of the long texts on the right at 100 % (px)
+TOOLTIP_MS = 400  # pointer still on a symbol button this long: its name pops up
+TONE_KEYS = ("gamma", "contrast", "shadows", "invert")  # PHOTO_KEYS in the "Tono" box
 PRESETS_DIR = "presets"  # named settings, in the work folder
 PRESET_OPTIONS = ("use_cap", "flip", "keep_ball")  # GUI checkboxes saved with a preset
 PHOTO_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".gif"}
@@ -104,6 +106,11 @@ SPHERE_SECTIONS: list[tuple[str, list[Spec]]] = [
     ("Tono", [
         Spec("gamma", "Gamma", "< 1 schiarisce, > 1 scurisce.", rng=(0.2, 3, 0.05)),
         Spec("contrast", "Contrasto", "> 1 più contrasto, < 1 meno.", rng=(0.2, 3, 0.05)),
+        Spec("shadows", "Ombre (%)", "Cambia solo le zone scure: + = più chiare (per "
+             "esempio gli occhi troppo neri), - = più scure, 0 = spento. Il resto della "
+             "foto non cambia. Più ci si allontana da 0, più l'effetto è forte e tocca "
+             "anche toni meno scuri: a 50 o a -50 cambia solo ciò che è più scuro del "
+             "grigio medio.", rng=(-100, 100, 5), slider=True),
         Spec("invert", "Negativo", "Inverte chiari e scuri.", kind="bool"),
     ]),
     ("Mesh", [
@@ -413,7 +420,8 @@ def run_gui(workdir: Path) -> None:
             self.cap_params: dict[str, Param] = {}
             self._photo_cache: dict[Path, np.ndarray] = {}
             self._photo_px: dict[Path, tuple[int, int]] = {}  # full size (w, h)
-            # "Più foto": [{"path": Path, "raw": {key: field content}, "sector": deg}]
+            # "Più foto": [{"path": Path, "raw": {key: field content}, "sector": deg,
+            # "saved": its [photo.N] in the active preset, None if it has none}]
             self.slots: list[dict] = []
             self.slot_sel: int | None = None
             self.slot_params: dict[str, Param] = {}
@@ -539,6 +547,7 @@ def run_gui(workdir: Path) -> None:
             browse.grid(row=1, column=2)
             reload = ttk.Button(top, text="↻", width=3, command=self.refresh_photos)
             reload.grid(row=1, column=3, padx=(4, 0))
+            self._tooltip(reload, "Aggiorna l'elenco delle foto")
             # The whole row is greyed out while "Più foto" is on (on_multi).
             self._main_photo_widgets = [photo_lab, self.photo_box, browse, reload]
             top.columnconfigure(1, weight=1)
@@ -764,6 +773,26 @@ def run_gui(workdir: Path) -> None:
             pop.geometry(f"+{max(0, min(x, sw - w))}+{max(0, y)}")
             self._info_pop, self._info_anchor = pop, anchor
 
+        def _tooltip(self, w, text) -> None:
+            """Show `text` (or `text()`) while the pointer rests on `w`: for
+            buttons with only a symbol. Same floating popup as the ⓘ."""
+            timer: list[str] = []
+
+            def stop(_e=None) -> None:
+                while timer:
+                    self.root.after_cancel(timer.pop())
+                if self._info_anchor is w:
+                    self.close_info()
+
+            def start(_e) -> None:
+                stop()
+                timer.append(self.root.after(TOOLTIP_MS, lambda: self.show_info(
+                    w, text() if callable(text) else text)))
+
+            w.bind("<Enter>", start, add="+")
+            for seq in ("<Leave>", "<Button-1>", "<Destroy>"):
+                w.bind(seq, stop, add="+")
+
         def _focus_elsewhere(self) -> bool:
             """The keyboard focus left the app (another window was chosen)."""
             try:
@@ -853,11 +882,16 @@ def run_gui(workdir: Path) -> None:
             box.columnconfigure(0, weight=1)
 
             self.slot_title = tk.StringVar()
-            ttk.Label(inner, textvariable=self.slot_title, font="TkHeadingFont").pack(
-                anchor="w", padx=6, pady=(8, 0))
+            row = ttk.Frame(inner)
+            row.pack(fill="x", padx=6, pady=(8, 0))
+            self.slot_reset_btn = ttk.Button(row, text="↺", width=3, command=self.reset_slot)
+            self.slot_reset_btn.pack(side="right")
+            self._tooltip(self.slot_reset_btn, self._slot_reset_text)
+            ttk.Label(row, textvariable=self.slot_title, font="TkHeadingFont").pack(
+                side="left")
             spec = {s.name: s for _, specs in SPHERE_SECTIONS for s in specs}
-            pos = [spec[k] for k in PHOTO_KEYS if k not in ("gamma", "contrast", "invert")]
-            tone = [spec[k] for k in ("gamma", "contrast", "invert")]
+            pos = [spec[k] for k in PHOTO_KEYS if k not in TONE_KEYS]
+            tone = [spec[k] for k in TONE_KEYS]
             self._section(inner, "Posizione e ritaglio di questa foto", pos,
                           {s.name: raw[s.name] for s in pos}, self.slot_params)
             self.slot_pan_info = tk.StringVar()
@@ -867,7 +901,7 @@ def run_gui(workdir: Path) -> None:
             b = ttk.Button(row, text="Larghezza senza ritaglio",
                            command=lambda: self.no_crop_width(slot=True))
             b.pack(side="left")
-            self._slot_widgets.append(b)
+            self._slot_widgets += [b, self.slot_reset_btn]
             self._slot_nocrop_btn = b
             self._section(inner, "Tono di questa foto", tone,
                           {s.name: raw[s.name] for s in tone}, self.slot_params)
@@ -996,7 +1030,8 @@ def run_gui(workdir: Path) -> None:
                     f"{len(found)} della lista originale di «{mp['name']}»?")):
                 return
             sector = 360.0 / len(found)
-            self.slots = [{"path": p, "raw": self._preset_raw(ph), "sector": sector}
+            self.slots = [{"path": p, "raw": self._preset_raw(ph), "sector": sector,
+                           "saved": ph}
                           for p, ph in zip(found, mp["photos"], strict=True)]
             self.slot_sel = 0
             self._slots_changed()
@@ -1049,8 +1084,10 @@ def run_gui(workdir: Path) -> None:
             """Append a photo with the settings of the same photo of the loaded
             "Più foto" preset, else with the main tab's ones."""
             mp, i = self.multi_preset, len(self.slots)
+            saved = None
             if mp and i < len(mp["photos"]):
-                raw = self._preset_raw(mp["photos"][i])
+                saved = mp["photos"][i]
+                raw = self._preset_raw(saved)
                 sector = 360.0 / len(mp["photos"])  # its width then: _resector adapts it
             else:
                 raw = {k: self.params[k].var.get() for k in PHOTO_KEYS}
@@ -1058,10 +1095,40 @@ def run_gui(workdir: Path) -> None:
                     sector = SphereConfig(**self.sphere_values()).sector
                 except ValueError:
                     sector = 360.0
-            self.slots.append({"path": path, "raw": raw, "sector": sector})
+            self.slots.append({"path": path, "raw": raw, "sector": sector, "saved": saved})
             self._resector()
             self.slot_sel = len(self.slots) - 1
             self._slots_changed()
+
+        def _slot_saved(self) -> dict | None:
+            """Saved settings of the selected photo in the active "Più foto"
+            preset (they follow the photo when it is moved), None = not in it."""
+            return (self.slots[self.slot_sel].get("saved")
+                    if self.multi_preset and self.slot_sel is not None else None)
+
+        def _slot_reset_text(self) -> str:
+            if self._slot_saved() is not None:
+                return ("Ripristina questa foto come salvata nelle impostazioni "
+                        f"«{self.multi_preset['name']}»")
+            return "Ripristina i valori predefiniti di questa foto" + (
+                f" (non fa parte delle impostazioni «{self.multi_preset['name']}»)"
+                if self.multi_preset and self.slots else "")
+
+        def reset_slot(self) -> None:
+            """↺: the selected photo's settings back to the active preset's, or
+            to the defaults (photo as wide as its sector)."""
+            if self.slot_sel is None:
+                return
+            sl, saved = self.slots[self.slot_sel], self._slot_saved()
+            sl["raw"] = self._preset_raw(saved or {})  # {} = all defaults
+            sl["sector"] = (360.0 / len(self.multi_preset["photos"]) if saved is not None
+                            else SphereConfig().sector)
+            self._resector()  # full width then = full width now
+            self._show_slots()  # (not _slots_changed: it would reset the file name)
+            self.schedule_preview()
+            self.status.set(f"↺ Foto {self.slot_sel + 1}: " + (
+                f"impostazioni salvate in «{self.multi_preset['name']}»"
+                if saved is not None else "valori predefiniti"))
 
         def add_chosen(self) -> None:
             name = self.add_var.get()
@@ -1431,6 +1498,8 @@ def run_gui(workdir: Path) -> None:
             save_preset(path, sphere, cap, self.options(), photos)
             self.preset_var.set(path.stem)
             self.refresh_presets()
+            for sl, ph in zip(self.slots, photos or []):
+                sl["saved"] = ph
             self._set_multi_preset({"name": path.stem, "photos": photos} if photos else None)
             self.status.set(f"✔ Impostazioni «{path.stem}» salvate in {PRESETS_DIR}/"
                             + (f" ({len(photos)} foto)" if photos else ""))
@@ -1461,9 +1530,11 @@ def run_gui(workdir: Path) -> None:
             photos = data["photos"]
             if photos:  # each photo's settings to the photo in the same place
                 n_set, n = len(photos), len(self.slots)
-                for i, sl in enumerate(self.slots[:n_set]):
-                    sl["raw"] = self._preset_raw(photos[i], unknown, i)
-                    sl["sector"] = 360.0 / n_set
+                for i, sl in enumerate(self.slots):
+                    sl["saved"] = photos[i] if i < n_set else None
+                    if i < n_set:
+                        sl["raw"] = self._preset_raw(photos[i], unknown, i)
+                        sl["sector"] = 360.0 / n_set
                 self._resector()
                 self._set_multi_preset({"name": name, "photos": photos})
                 self._slots_changed()

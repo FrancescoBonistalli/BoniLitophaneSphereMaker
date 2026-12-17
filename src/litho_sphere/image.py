@@ -110,13 +110,28 @@ def fit_to_region(brightness: np.ndarray, cfg: SphereConfig) -> np.ndarray:
     return brightness[y0 : y0 + new_h, :]
 
 
+def adjust_shadows(b: np.ndarray, amount: float) -> np.ndarray:
+    """Lighten (amount > 0) or darken (< 0) only the tones darker than
+    s = |amount| / 100; with d = 1 - b/s (0 from s up):
+    lighter: b + 0.4 s d^2 (black becomes 0.4 s), darker: b - b d^2 (black
+    stays black). No step or kink at s and always increasing, so the order of
+    the tones and some detail inside the dark areas are kept."""
+    s = abs(amount) / 100.0
+    if s == 0:
+        return b
+    d2 = np.clip(1.0 - b / s, 0.0, None) ** 2
+    return b + 0.4 * s * d2 if amount > 0 else b - b * d2
+
+
 def adjust_tone(brightness: np.ndarray, cfg: SphereConfig) -> np.ndarray:
-    """Apply contrast, gamma and optional inversion."""
+    """Apply contrast, gamma, optional inversion and shadows (last: they
+    act on what comes out dark on the ball)."""
     b = (brightness - 0.5) * cfg.contrast + 0.5
     b = np.clip(b, 0.0, 1.0)
     b = b**cfg.gamma
     if cfg.invert:
         b = 1.0 - b
+    b = adjust_shadows(b, cfg.shadows)
     return b.astype(np.float32)
 
 

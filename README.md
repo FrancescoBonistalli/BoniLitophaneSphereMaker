@@ -45,7 +45,7 @@ Main options (`uv run litho-sphere --help` for all; every default value is in
 | `--pan-x` / `--pan-y` | 0 / 0 | move the photo inside its area where zoom/crop leave a margin (%, + = right / up) |
 | `--fit` | crop | `crop` / `stretch` / `contain` (whole photo, white around) |
 | `--relief-side` | outer | relief on the outside or inside |
-| `--gamma`, `--contrast`, `--invert` | | tone adjustments |
+| `--gamma`, `--contrast`, `--shadows`, `--invert` | | tone adjustments |
 | `--resolution` | 0.1 | mesh vertex spacing on the relief (mm) |
 | `--smooth-resolution` | 4 × resolution | mesh edge length on smooth areas (mm) |
 

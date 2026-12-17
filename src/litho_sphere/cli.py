@@ -82,6 +82,9 @@ def build_parser() -> argparse.ArgumentParser:
     g = p.add_argument_group("tone")
     g.add_argument("--gamma", type=float, default=d.gamma)
     g.add_argument("--contrast", type=float, default=d.contrast)
+    g.add_argument("--shadows", type=float, default=d.shadows,
+                   help="change only the dark areas (%%, -100..100): > 0 lighter, e.g. "
+                        "eyes too black; < 0 darker; 0 = off")
     g.add_argument("--invert", action="store_true")
 
     g = p.add_argument_group("mesh")
@@ -114,6 +117,7 @@ def main(argv: list[str] | None = None) -> int:
             pan_y=args.pan_y,
             gamma=args.gamma,
             contrast=args.contrast,
+            shadows=args.shadows,
             invert=args.invert,
             resolution=args.resolution,
             smooth_resolution=args.smooth_resolution,

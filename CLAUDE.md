@@ -38,6 +38,10 @@ Output format: binary **STL**.
 - `zoom` + `fit=crop` + `pan_x`/`pan_y` are one crop: `image.crop_window()`
   (pan = % of the margin left over, + = photo moves right / up on the ball;
   `pan_room()` = that margin, shown next to the GUI arrow buttons).
+- Tone (`image.adjust_tone`): contrast, gamma, invert, then `shadows`
+  (`adjust_shadows`: -100..100, > 0 lightens / < 0 darkens only tones darker
+  than |shadows| %; last, so > 0 limits how dark the ball gets). Per pixel on purpose: the shrunk preview matches
+  the STL. Test: `test_shadows_change_only_the_dark`.
 - Seen from outside, image left→right = increasing phi on every face
   (do not mirror; covered by `test_image_not_mirrored_from_outside`).
 - Thickness: the plain ball has `base_thickness` (default 1.6) and its outer
@@ -165,7 +169,11 @@ slots added later (`multi_preset`, `add_slot`), sector = 360/N saved so
 (`toggle_original`) shows the saved file list read-only in the list box, each
 next to the slot in that place; "Applica lista originale" (`apply_original`,
 `original_files`) replaces the slots with those files only if all are found
-(`resolve_photo`), else a popup lists the missing ones. Started from the menu, stdout/err
+(`resolve_photo`), else a popup lists the missing ones. "↺" (`reset_slot`):
+selected photo back to its settings in the active preset (slot's `saved`,
+follows the photo when moved; None = not in the preset), else the defaults.
+Symbol-only buttons get a hover name with `_tooltip` (floating, same popup).
+Started from the menu, stdout/err
 go to `~/.local/state/litho-sphere/ui.log`. "Interfaccia" zoom (`UI_SCALES` 75/100/125 %,
 `set_ui_scale`): scales the Tk named fonts + the log font, wrap widths, and
 the preview below 100 %. It and the "Avanzate" checkbox (off on the first
