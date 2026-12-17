@@ -452,7 +452,8 @@ def run_gui(workdir: Path) -> None:
             bar.pack(fill="x")
             ttk.Label(bar, textvariable=self.photo_info, foreground="#666").pack(
                 side="left")
-            self.advanced = tk.BooleanVar(value=False)
+            # Last session's choice; off on the very first start.
+            self.advanced = tk.BooleanVar(value=load_ui_setting("advanced", False) is True)
             adv = ttk.Checkbutton(bar, text="Avanzate", variable=self.advanced,
                                   command=self.show_advanced)
             adv.pack(side="right")
@@ -551,7 +552,7 @@ def run_gui(workdir: Path) -> None:
             self.log.pack(side="left", fill="both", expand=True)
             sb.pack(side="right", fill="y")
             self._built = True
-            self.show_advanced()
+            self.show_advanced(save=False)
 
         def set_ui_scale(self, scale: float, save: bool = True) -> None:
             """Interface zoom: fonts, wrap widths and (below 100 %) the preview."""
@@ -567,7 +568,7 @@ def run_gui(workdir: Path) -> None:
             self.schedule_preview()
             if save:
                 try:
-                    save_ui_scale(scale)
+                    save_ui_setting("ui_scale", scale)
                 except OSError as e:
                     self.status.set(f"Zoom interfaccia non salvato: {e}")
 
@@ -629,14 +630,20 @@ def run_gui(workdir: Path) -> None:
 
             self.use_cap.trace_add("write", cap_toggled)
 
-        def show_advanced(self) -> None:
-            """Show / hide the advanced tabs (their values apply either way)."""
+        def show_advanced(self, save: bool = True) -> None:
+            """Show / hide the advanced tabs (their values apply either way);
+            the choice is remembered for the next start."""
             for page in self.adv_pages:
                 if self.advanced.get():
                     self.notebook.add(page)  # back in its original place
                 else:
                     self.notebook.hide(page)
             self.update_adv_note()
+            if save:
+                try:
+                    save_ui_setting("advanced", bool(self.advanced.get()))
+                except OSError as e:
+                    self.status.set(f"Scelta «Avanzate» non salvata: {e}")
 
         def advanced_changed(self) -> list[str]:
             """Advanced settings that differ from the defaults (labels)."""
@@ -1064,26 +1071,34 @@ def _settings_file() -> Path:
     return base / "litho-sphere" / "ui.json"
 
 
+def _load_ui_settings() -> dict:
+    try:
+        data = json.loads(_settings_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def load_ui_setting(key: str, default):
+    """A GUI choice saved by the last session (default if none / unreadable)."""
+    return _load_ui_settings().get(key, default)
+
+
+def save_ui_setting(key: str, value) -> None:
+    data = _load_ui_settings()
+    data[key] = value
+    f = _settings_file()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
+
+
 def load_ui_scale() -> float:
     """Interface zoom saved by the last session (1.0 if none / unreadable)."""
     try:
-        v = float(json.loads(_settings_file().read_text(encoding="utf-8"))["ui_scale"])
-    except (OSError, ValueError, KeyError, TypeError):
+        v = float(load_ui_setting("ui_scale", 1.0))
+    except (ValueError, TypeError):
         return 1.0
     return v if v in UI_SCALES else 1.0
-
-
-def save_ui_scale(scale: float) -> None:
-    f = _settings_file()
-    try:
-        data = json.loads(f.read_text(encoding="utf-8"))
-        if not isinstance(data, dict):
-            data = {}
-    except (OSError, ValueError):
-        data = {}
-    data["ui_scale"] = scale
-    f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
 
 
 def _log_file() -> Path:

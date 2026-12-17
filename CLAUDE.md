@@ -129,8 +129,9 @@ unless "Tieni anche la palla senza tappo". Named settings ("Impostazioni"):
 unknown keys ignored and listed in the status. Started from the menu, stdout/err
 go to `~/.local/state/litho-sphere/ui.log`. "Interfaccia" zoom (`UI_SCALES` 75/100/125 %,
 `set_ui_scale`): scales the Tk named fonts + the log font, wrap widths, and
-the preview below 100 %; saved in `$XDG_CONFIG_HOME/litho-sphere/ui.json`
-(tests point XDG_CONFIG_HOME to tmp_path). `root.app` exposes the App for
+the preview below 100 %. It and the "Avanzate" checkbox (off on the first
+start) are remembered in `$XDG_CONFIG_HOME/litho-sphere/ui.json`
+(`load_ui_setting`/`save_ui_setting`; tests point XDG_CONFIG_HOME to tmp_path). `root.app` exposes the App for
 scripted checks (tests monkeypatch `Tk.mainloop`). New SphereConfig/CapConfig
 fields need a `Spec` / `_CAP_LABELS` entry.
 

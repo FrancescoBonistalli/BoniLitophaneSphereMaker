@@ -216,3 +216,15 @@ def test_window_opens(tmp_path, monkeypatch):
     assert seen["hidden"] and seen["note"] and seen["shown"]
     assert seen["preset"] == ("70", "42", True, ["prova"])
     assert (tmp_path / "presets" / "prova.toml").is_file()
+    assert ui.load_ui_setting("advanced", False) is True  # last choice saved
+
+    def mainloop_again(self):  # next start: "Avanzate" restored, tabs shown
+        app = self.app
+        seen["restart"] = (app.advanced.get(),
+                           all(app.notebook.tab(t, "state") == "normal"
+                               for t in app.notebook.tabs()))
+        self.destroy()
+
+    monkeypatch.setattr(tk.Tk, "mainloop", mainloop_again)
+    ui.run_gui(tmp_path)
+    assert seen["restart"] == (True, True)
