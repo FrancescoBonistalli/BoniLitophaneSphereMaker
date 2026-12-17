@@ -86,6 +86,12 @@ Output format: binary **STL**.
   settings (small TOML). Their content is gitignored; each holds a tracked
   `.gitkeep` so a clone has the empty folders. Tests write to pytest's
   `tmp_path`, never to `output/`.
+- `decorations/` = standard pictures (snowflake, …) drawn in code by
+  `decorations.py` (`DECORATIONS` name -> function; regenerate with
+  `uv run python -m litho_sphere.decorations`): tracked, unlike photos. Square,
+  printable line widths (>= ~1.4 mm on an 80 mm ball, 90 deg wide). The GUI
+  lists them after the photos as `decorations/<name>` (`resolve_photo` /
+  `photo_name`). Tests: `tests/test_decorations.py`.
 
 ## Open topics / roadmap
 
@@ -135,7 +141,9 @@ one editor (`slot_params`) loaded with the selected slot, `_resector` gives
 full-width photos the new sector when photos are added/removed, the main
 tab's PHOTO_KEYS/faces/photo widgets are disabled while it is on (not stored
 in presets);
-`Spec` lists in
+explanations: a small "ⓘ" per parameter/option (`_info`) opens a floating
+popup (`show_info`; click/wheel/Esc/move closes it) — no hover text area, so
+the window never changes height; `Spec.hint` is the text; `Spec` lists in
 ui.py; cap ones from `cap_defaults.toml` sections), Generate = `build_jobs`:
 the CLI commands (litho-sphere, litho-cap, litho-lid) in subprocesses, only
 non-default options, output streamed to the log; the plain ball is deleted

@@ -31,6 +31,7 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 
 from litho_sphere.config import PHOTO_KEYS, SphereConfig, load_defaults, photo_configs
+from litho_sphere.decorations import DECORATIONS_DIR
 from litho_sphere.light_cap import CAP_DEFAULTS_FILE, LID_ONLY, LID_SHARED, CapConfig
 
 WM_CLASS = "litho-sphere"  # Tk window class: the menu entry matches "Litho-sphere"
@@ -376,6 +377,7 @@ def run_gui(workdir: Path) -> None:
             self.root = root
             self.workdir = workdir
             self.photos_dir = workdir / "photos"
+            self.decor_dir = workdir / DECORATIONS_DIR  # standard pictures (snowflake…)
             self.out_dir = workdir / "output"
             self.presets_dir = workdir / PRESETS_DIR
             self.params: dict[str, Param] = {}
@@ -416,7 +418,17 @@ def run_gui(workdir: Path) -> None:
         # ------------------------------------------------------------ layout
         def _build(self) -> None:
             root = self.root
-            self.hint = tk.StringVar(value="Passa sopra un parametro per la spiegazione.")
+            # Explanations: a small "ⓘ" opens a popup (show_info); any click,
+            # wheel, Esc or window move/resize closes it.
+            self._info_pop: tk.Toplevel | None = None
+            self._info_anchor = None
+            for seq in ("<Button-1>", "<Button-4>", "<Button-5>", "<MouseWheel>",
+                        "<Escape>"):
+                root.bind(seq, lambda e: self.close_info(), add="+")
+            root.bind("<Configure>", lambda e: e.widget is root and self.close_info(),
+                      add="+")
+            root.bind("<FocusOut>", lambda e: root.after(
+                50, lambda: self._focus_elsewhere() and self.close_info()), add="+")
             self.pan_info = tk.StringVar()
             main = ttk.Frame(root, padding=8)
             main.pack(fill="both", expand=True)
@@ -467,11 +479,11 @@ def run_gui(workdir: Path) -> None:
                 row=0, column=2, pady=(0, 4))
             ttk.Button(top, text="Elimina", command=self.delete_preset).grid(
                 row=0, column=3, padx=(4, 0), pady=(0, 4))
-            for w in top.grid_slaves(row=0):
-                w.bind("<Enter>", lambda e: self.hint.set(
-                    "Impostazioni: salva con un nome tutti i parametri (palla, foto, tappo) "
-                    f"in {PRESETS_DIR}/ per riusarli con altre palle; sceglile dall'elenco "
-                    "per ricaricarle. La foto non fa parte delle impostazioni."))
+            self._info(top, (
+                "Impostazioni: salva con un nome tutti i parametri (palla, foto, tappo) "
+                f"in {PRESETS_DIR}/ per riusarli con altre palle; sceglile dall'elenco "
+                "per ricaricarle. La foto non fa parte delle impostazioni.")).grid(
+                    row=0, column=4, pady=(0, 4))
             self.refresh_presets()
             ttk.Label(top, text="Foto").grid(row=1, column=0, sticky="w")
             self.photo_var = tk.StringVar()
@@ -491,32 +503,31 @@ def run_gui(workdir: Path) -> None:
                 side="left")
             # Last session's choice; off on the very first start.
             self.advanced = tk.BooleanVar(value=load_ui_setting("advanced", False) is True)
+            self._info(bar, (
+                "Avanzate: mostra le schede «Tono e mesh», «Più foto» e «Tappo luce». "
+                "Nascoste, i loro valori valgono lo stesso (predefiniti, o quelli delle "
+                "impostazioni caricate).")).pack(side="right")
             adv = ttk.Checkbutton(bar, text="Avanzate", variable=self.advanced,
                                   command=self.show_advanced)
             adv.pack(side="right")
+            self._info(bar, (
+                "Interfaccia: ingrandisce o rimpicciolisce testi e finestra (a 75 % "
+                "anche l'anteprima, per gli schermi piccoli). Resta salvata per le "
+                "prossime volte.")).pack(side="right", padx=(0, 12))
             zoom = ttk.Combobox(bar, textvariable=self.ui_scale, state="readonly", width=6,
                                 values=[f"{s:.0%}" for s in UI_SCALES])
-            zoom.pack(side="right", padx=(0, 12))
+            zoom.pack(side="right")
             zoom.bind("<<ComboboxSelected>>", lambda e: self.set_ui_scale(
                 float(self.ui_scale.get().rstrip("%")) / 100))
-            zlab = ttk.Label(bar, text="Interfaccia")
-            zlab.pack(side="right", padx=(0, 4))
-            for w in (zoom, zlab):
-                w.bind("<Enter>", lambda e: self.hint.set(
-                    "Interfaccia: ingrandisce o rimpicciolisce testi e finestra (a 75 % "
-                    "anche l'anteprima, per gli schermi piccoli). Resta salvata per le "
-                    "prossime volte."))
-            adv.bind("<Enter>", lambda e: self.hint.set(
-                "Avanzate: mostra le schede «Tono e mesh», «Più foto» e «Tappo luce». "
-                "Nascoste, i "
-                "loro valori valgono lo stesso (predefiniti, o quelli delle impostazioni "
-                "caricate)."))
+            ttk.Label(bar, text="Interfaccia").pack(side="right", padx=(0, 4))
             self.adv_note = tk.StringVar()
-            note = ttk.Label(bar, textvariable=self.adv_note, foreground="#c25a00")
+            # Click on the note = which advanced settings differ.
+            note = ttk.Label(bar, textvariable=self.adv_note, foreground="#c25a00",
+                             cursor="hand2")
             note.pack(side="right", padx=(0, 6))
-            note.bind("<Enter>", lambda e: self.hint.set(
+            note.bind("<Button-1>", lambda e: self.toggle_info(note, lambda: (
                 "Impostazioni avanzate diverse dai predefiniti: "
-                + ", ".join(self._adv_changed) + "."))
+                + ", ".join(self._adv_changed) + ".")))
             self._adv_changed: list[str] = []
 
             nb = ttk.Notebook(right)
@@ -549,6 +560,7 @@ def run_gui(workdir: Path) -> None:
                                    command=self.no_crop_width)
                     b.pack(side="left")
                     self._main_photo_widgets.append(b)
+                    self._nocrop_btn = b
                     ttk.Button(row, text="Valori predefiniti",
                                command=self.reset).pack(side="right")
             self._main_photo_widgets += [w for k in (*PHOTO_KEYS, "faces")
@@ -563,9 +575,6 @@ def run_gui(workdir: Path) -> None:
                               {s.name: getattr(cd, s.name) for s in specs}, self.cap_params)
 
             self._cap_options(right)
-            lab = ttk.Label(right, textvariable=self.hint, foreground="#444", justify="left")
-            lab.pack(fill="x")
-            self._wrapped.append((lab, "right"))
 
             # Generate.
             gen = ttk.LabelFrame(right, text="Genera", padding=6)
@@ -637,13 +646,14 @@ def run_gui(workdir: Path) -> None:
             b = ttk.Button(row, text="Centra", command=lambda: self.center_photo(store))
             b.pack(side="left", padx=(6, 0))
             buttons.append(b)
+            # The margin text changes length: the ⓘ goes on the far right.
+            self._info(row, (
+                f"Sposta la foto nel suo riquadro sulla palla ({PAN_STEP} % per clic). "
+                "Funziona solo dove zoom o ritaglio (Adatta = crop) tagliano via una "
+                "parte della foto: il margine disponibile è scritto qui accanto.")).pack(
+                    side="right")
             ttk.Label(row, textvariable=info, foreground="#666").pack(
                 side="left", padx=(8, 0))
-            for w in row.pack_slaves():
-                w.bind("<Enter>", lambda e: self.hint.set(
-                    f"Sposta la foto nel suo riquadro sulla palla ({PAN_STEP} % per clic). "
-                    "Funziona solo dove zoom o ritaglio (Adatta = crop) tagliano via una "
-                    "parte della foto: il margine disponibile è scritto qui accanto."))
             return buttons
 
         def nudge(self, key: str, delta: float, store: dict[str, Param] | None = None) -> None:
@@ -658,6 +668,56 @@ def run_gui(workdir: Path) -> None:
             for k in ("pan_x", "pan_y"):
                 (self.params if store is None else store)[k].reset()
 
+        # ------------------------------------------------------------ explanations
+        def _info(self, parent, text) -> ttk.Label:
+            """Small "ⓘ" that shows `text` (or `text()`) in a popup when clicked."""
+            w = ttk.Label(parent, text="ⓘ", foreground="#1f6fb2", cursor="hand2",
+                          padding=(4, 0))
+            w.bind("<Button-1>", lambda e: self.toggle_info(w, text))
+            return w
+
+        def toggle_info(self, anchor, text) -> str:
+            """Click on an ⓘ: open its popup, or close it if already open."""
+            if self._info_pop is not None and self._info_anchor is anchor:
+                self.close_info()
+            else:
+                self.show_info(anchor, text() if callable(text) else text)
+            return "break"  # not the window's click-closes-the-popup binding
+
+        def show_info(self, anchor, text: str) -> None:
+            """Popup with `text` under `anchor` (above it near the screen bottom);
+            it floats over the window, so nothing else moves."""
+            self.close_info()
+            pop = tk.Toplevel(self.root)
+            pop.wm_overrideredirect(True)
+            scale = float(self.ui_scale.get().rstrip("%") or 100) / 100
+            lab = tk.Label(pop, text=text, justify="left", wraplength=round(WRAP * 0.75 * scale),
+                           background="#fffbe6", foreground="#222", relief="solid",
+                           borderwidth=1, padx=8, pady=6, font="TkDefaultFont")
+            lab.pack()
+            lab.bind("<Button-1>", lambda e: self.close_info())
+            pop.update_idletasks()
+            w, h = pop.winfo_reqwidth(), pop.winfo_reqheight()
+            sw, sh = pop.winfo_screenwidth(), pop.winfo_screenheight()
+            x = anchor.winfo_rootx() + anchor.winfo_width() - w  # right edges aligned
+            y = anchor.winfo_rooty() + anchor.winfo_height() + 2
+            if y + h > sh:
+                y = anchor.winfo_rooty() - h - 2
+            pop.geometry(f"+{max(0, min(x, sw - w))}+{max(0, y)}")
+            self._info_pop, self._info_anchor = pop, anchor
+
+        def _focus_elsewhere(self) -> bool:
+            """The keyboard focus left the app (another window was chosen)."""
+            try:
+                return self.root.focus_displayof() is None
+            except (KeyError, tk.TclError):
+                return False
+
+        def close_info(self) -> None:
+            if self._info_pop is not None:
+                self._info_pop.destroy()
+                self._info_pop = self._info_anchor = None
+
         # ------------------------------------------------------------ several photos
         def _multi_page(self, nb, raw: dict) -> None:
             """Advanced tab "Più foto": the photo list and the settings of the
@@ -667,9 +727,13 @@ def run_gui(workdir: Path) -> None:
             self.adv_pages.append(page)
             inner = page.inner
             self.multi = tk.BooleanVar(value=False)
-            chk = ttk.Checkbutton(inner, text="Foto diverse intorno alla palla",
-                                  variable=self.multi, command=self.on_multi)
-            chk.pack(anchor="w", padx=6, pady=(6, 2))
+            head = ttk.Frame(inner)
+            head.pack(fill="x", padx=6, pady=(6, 2))
+            ttk.Checkbutton(head, text="Foto diverse intorno alla palla",
+                            variable=self.multi, command=self.on_multi).pack(side="left")
+            self._info(head, (
+                "Foto diverse: al posto delle copie della stessa foto, ogni foto "
+                "dell'elenco ha il suo spicchio (360° / numero di foto).")).pack(side="left")
             lab = ttk.Label(inner, foreground="#666", justify="left", text=(
                 "La palla è divisa in spicchi uguali, uno per foto, nell'ordine dell'elenco "
                 "(da sinistra a destra vista da fuori; la prima è al centro della vista "
@@ -678,9 +742,6 @@ def run_gui(workdir: Path) -> None:
                 "mesh»)."))
             lab.pack(fill="x", padx=6)
             self._wrapped.append((lab, "right"))
-            chk.bind("<Enter>", lambda e: self.hint.set(
-                "Foto diverse: al posto delle copie della stessa foto, ogni foto "
-                "dell'elenco ha il suo spicchio (360° / numero di foto)."))
 
             box = ttk.Frame(inner)
             box.pack(fill="x", padx=6, pady=(6, 2))
@@ -701,12 +762,11 @@ def run_gui(workdir: Path) -> None:
             ttk.Button(add, text="Aggiungi", command=self.add_chosen).pack(side="left")
             ttk.Button(add, text="Sfoglia…", command=self.browse_slots).pack(
                 side="left", padx=(4, 0))
+            self._info(add, (
+                "Aggiungi: mette in fondo all'elenco la foto scelta (da photos/) o quelle "
+                "scelte con Sfoglia…, con le impostazioni della scheda «Palla e foto». "
+                "La stessa foto si può aggiungere più volte.")).pack(side="left")
             box.columnconfigure(0, weight=1)
-            for w in (self.add_box, *add.pack_slaves()):
-                w.bind("<Enter>", lambda e: self.hint.set(
-                    "Aggiungi: mette in fondo all'elenco la foto scelta (da photos/) o quelle "
-                    "scelte con Sfoglia…, con le impostazioni della scheda «Palla e foto». "
-                    "La stessa foto si può aggiungere più volte."))
 
             self.slot_title = tk.StringVar()
             ttk.Label(inner, textvariable=self.slot_title, font="TkHeadingFont").pack(
@@ -724,6 +784,7 @@ def run_gui(workdir: Path) -> None:
                            command=lambda: self.no_crop_width(slot=True))
             b.pack(side="left")
             self._slot_widgets.append(b)
+            self._slot_nocrop_btn = b
             self._section(inner, "Tono di questa foto", tone,
                           {s.name: raw[s.name] for s in tone}, self.slot_params)
             for k, p in self.slot_params.items():
@@ -822,7 +883,7 @@ def run_gui(workdir: Path) -> None:
         def add_chosen(self) -> None:
             name = self.add_var.get()
             if name:
-                self.add_slot(self.photos_dir / name)
+                self.add_slot(self.resolve_photo(name))
 
         def browse_slots(self) -> None:
             files = filedialog.askopenfilenames(
@@ -882,8 +943,8 @@ def run_gui(workdir: Path) -> None:
             self.flip_check = ttk.Checkbutton(box, text="Capovolta, pronta da stampare",
                                               variable=self.flip)
             for w, key in ((cap, "cap"), (self.flip_check, "flip")):
-                w.pack(side="left", padx=(0, 16))
-                w.bind("<Enter>", lambda e, k=key: self.hint.set(hints[k]))
+                w.pack(side="left")
+                self._info(box, hints[key]).pack(side="left", padx=(0, 16))
 
             def cap_toggled(*_a) -> None:  # also when a preset sets it
                 self.flip_check.configure(state="normal" if self.use_cap.get() else "disabled")
@@ -982,8 +1043,7 @@ def run_gui(workdir: Path) -> None:
                     sc = self._slider(box, p)
                     sc.grid(row=i, column=2, sticky="ew")
                     p.widgets.append(sc)
-                for widget in (lab, w):
-                    widget.bind("<Enter>", lambda e, s=s: self.hint.set(f"{s.label}: {s.hint}"))
+                self._info(box, f"{s.label}: {s.hint}").grid(row=i, column=3, sticky="e")
                 p.var.trace_add("write", lambda *a: (self.schedule_preview(),
                                                      self.update_adv_note()))
 
@@ -1019,10 +1079,13 @@ def run_gui(workdir: Path) -> None:
         # ------------------------------------------------------------ photo
         def refresh_photos(self) -> None:
             photos = list_photos(self.photos_dir)
-            self.photo_box["values"] = [p.name for p in photos]
-            self.add_box["values"] = [p.name for p in photos]
-            if photos and not self.add_var.get():
-                self.add_var.set(photos[0].name)
+            # The user's photos, then the standard decorations as "decorations/<name>".
+            names = [p.name for p in photos] + [
+                f"{DECORATIONS_DIR}/{p.name}" for p in list_photos(self.decor_dir)]
+            self.photo_box["values"] = names
+            self.add_box["values"] = names
+            if names and not self.add_var.get():
+                self.add_var.set(names[0])
             if not self.photo_var.get() and photos:
                 self.photo_var.set(photos[0].name)
                 self.on_photo()
@@ -1031,10 +1094,22 @@ def run_gui(workdir: Path) -> None:
 
         def photo_path(self) -> Path | None:
             v = self.photo_var.get().strip()
-            if not v:
-                return None
-            p = Path(v)
-            return p if p.is_absolute() else self.photos_dir / p
+            return self.resolve_photo(v) if v else None
+
+        def resolve_photo(self, name: str) -> Path:
+            """Name shown in the lists -> file: "x.jpg" in photos/,
+            "decorations/x.png" in the work folder, or an absolute path."""
+            p = Path(name)
+            if p.is_absolute():
+                return p
+            return self.workdir / p if p.parts[0] == DECORATIONS_DIR else self.photos_dir / p
+
+        def photo_name(self, p: Path) -> str:
+            if p.parent == self.photos_dir:
+                return p.name
+            if p.parent == self.decor_dir:
+                return f"{DECORATIONS_DIR}/{p.name}"
+            return str(p)
 
         def browse(self) -> None:
             f = filedialog.askopenfilename(
@@ -1044,7 +1119,7 @@ def run_gui(workdir: Path) -> None:
                            ("Tutti i file", "*")])
             if f:
                 p = Path(f)
-                self.photo_var.set(p.name if p.parent == self.photos_dir else str(p))
+                self.photo_var.set(self.photo_name(p))
                 self.on_photo()
 
         def on_photo(self) -> None:
@@ -1116,9 +1191,11 @@ def run_gui(workdir: Path) -> None:
             h, w = b.shape
             span = (lat_max - lat_min) * w / h
             if span > sector:
-                self.hint.set(f"Senza ritaglio servirebbero {span:.0f}°, ma {why} il massimo "
-                              f"è {sector:g}°: abbassa l'altezza della foto o usa Adatta = "
-                              "contain" + (", o meno copie." if not slot else "."))
+                self.show_info(
+                    self._slot_nocrop_btn if slot else self._nocrop_btn,
+                    f"Senza ritaglio servirebbero {span:.0f}°, ma {why} il massimo "
+                    f"è {sector:g}°: abbassa l'altezza della foto o usa Adatta = "
+                    "contain" + (", o meno copie." if not slot else "."))
                 span = sector
             store["lon_span"].var.set(f"{round(span, 1):g}")
 

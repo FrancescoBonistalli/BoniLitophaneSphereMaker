@@ -230,6 +230,64 @@ def test_window_opens(tmp_path, monkeypatch):
     assert seen["restart"] == (True, True)
 
 
+@pytest.mark.skipif(not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"),
+                    reason="no display")
+def test_info_popups(tmp_path, monkeypatch):
+    """Explanations: each parameter has an "ⓘ" that opens a floating popup
+    (click again, click elsewhere or Esc closes it)."""
+    tk = pytest.importorskip("tkinter")
+
+    from litho_sphere import ui
+
+    seen = {}
+
+    def mainloop(self, n=0):
+        app = self.app
+        self.update()
+
+        def infos(w):
+            for c in w.winfo_children():
+                if isinstance(c, tk.ttk.Label) and str(c.cget("text")) == "ⓘ":
+                    yield c
+                yield from infos(c)
+
+        icons = list(infos(self))
+        seen["count"] = len(icons) >= len(app.params) + len(app.cap_params)
+        zoom_box = app.params["zoom"].widgets[0].master
+        icon = next(i for i in icons if i.master is zoom_box
+                    and int(i.grid_info()["row"]) == int(
+                        app.params["zoom"].widgets[0].grid_info()["row"]))
+
+        def popup_text():
+            pop = app._info_pop
+            return None if pop is None else pop.winfo_children()[0].cget("text")
+
+        height = self.winfo_height()
+        icon.event_generate("<Button-1>")
+        seen["open"] = popup_text()
+        seen["same_height"] = self.winfo_height() == height
+        icon.event_generate("<Button-1>")
+        seen["toggled"] = popup_text()
+        icon.event_generate("<Button-1>")
+        app.preview.event_generate("<Button-1>")
+        seen["elsewhere"] = popup_text()
+        icon.event_generate("<Button-1>")
+        self.event_generate("<Escape>")
+        seen["esc"] = popup_text()
+        self.destroy()
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setattr(tk.Tk, "mainloop", mainloop)
+    try:
+        ui.run_gui(tmp_path)
+    except tk.TclError as e:
+        pytest.skip(f"no usable display: {e}")
+    zoom = next(s for _, specs in ui.SPHERE_SECTIONS for s in specs if s.name == "zoom")
+    assert seen["count"] and seen["same_height"]
+    assert seen["open"] == f"{zoom.label}: {zoom.hint}"
+    assert seen["toggled"] is seen["elsewhere"] is seen["esc"] is None
+
+
 def test_multi_photo_tab(tmp_path, monkeypatch):
     """"Più foto": the list (add / move / remove), each photo's own settings,
     the greyed single-photo fields, the preview and the Generate commands."""
@@ -242,10 +300,14 @@ def test_multi_photo_tab(tmp_path, monkeypatch):
     photos.mkdir()
     for name, grey in (("a.png", 0), ("b.png", 255), ("c.png", 128)):
         Image.fromarray(np.full((40, 60), grey, np.uint8)).save(photos / name)
+    from litho_sphere.decorations import write_all
+
+    snow = write_all(tmp_path / "decorations")[0]
     seen = {}
 
     def mainloop(self, n=0):
         app = self.app
+        seen["lists"] = list(app.add_box["values"])
         app.photo_var.set("a.png")
         app.multi.set(True)
         app.on_multi()  # starts the list with the chosen photo
@@ -275,6 +337,9 @@ def test_multi_photo_tab(tmp_path, monkeypatch):
         app.remove_slot()  # a.png
         seen["after"] = ([sl["path"].name for sl in app.slots],
                          [sl["raw"]["lon_span"] for sl in app.slots])
+        app.add_var.set(f"decorations/{snow.name}")
+        app.add_chosen()
+        seen["decor"] = (app.slots[-1]["path"], app.photo_name(snow))
         app.multi.set(False)
         app.on_multi()
         seen["main_on"] = not app.params["zoom"].widgets[0].instate(["disabled"])
@@ -303,6 +368,9 @@ def test_multi_photo_tab(tmp_path, monkeypatch):
     assert " ".join(rest).count("--photo-param") == 3 * 1 + 2  # lon_span x3, zoom+invert on 3
     assert "3 invert=true" in " ".join(rest) and "3 zoom=1.5" in " ".join(rest)
     assert seen["after"] == (["b.png", "c.png"], ["180", "180"])
+    # Standard decorations are listed after the photos and resolve to decorations/.
+    assert seen["lists"] == ["a.png", "b.png", "c.png", f"decorations/{snow.name}"]
+    assert seen["decor"] == (snow, f"decorations/{snow.name}")
 
 
 def test_preview_several_photos():

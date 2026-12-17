@@ -104,6 +104,24 @@ in the list to adjust its own position, crop and tone; **Su / Giù** change the
 order. The single-photo settings are greyed out meanwhile. Presets don't store
 the photo list.
 
+## Standard decorations
+
+`decorations/` holds ready-made pictures drawn by the program (for now
+`fiocco_di_neve.png`, a white snowflake on black: the flake glows, the black
+background is the thick part). In the app they are listed after your photos
+as `decorations/…`, also in *Più foto*, so you can mix them with photos.
+They are square: no crop with a 90° width and the photo band at -45…45°,
+for example four snowflakes:
+
+```bash
+uv run litho-sphere decorations/fiocco_di_neve.png --faces 4 --lon-span 90
+```
+
+or, in *Più foto*, give the snowflake `Larghezza (°)` 90 (or press
+*Larghezza senza ritaglio*). *Negativo* gives a dark snowflake on a light
+ball. To redraw them: `uv run python -m litho_sphere.decorations`
+(`src/litho_sphere/decorations.py`, where new ones are added).
+
 ## Whole photo, no crop, white around it
 
 Easiest: **`--fit contain`** → the photo is made as large as fits in
