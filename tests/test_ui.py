@@ -308,13 +308,25 @@ def test_multi_photo_tab(tmp_path, monkeypatch):
     def mainloop(self, n=0):
         app = self.app
         seen["lists"] = list(app.add_box["values"])
+        drawn = []  # photo(s) given to the preview renderer
+        render = app.renderer.render
+        app.renderer.render = lambda photo, *a, **k: (drawn.append(photo),
+                                                     render(photo, *a, **k))[1]
         app.photo_var.set("a.png")
+        app.update_preview()
+        seen["single"] = drawn[-1].shape  # the photo at the top
         app.multi.set(True)
-        app.on_multi()  # starts the list with the chosen photo
+        app.on_multi()  # the list starts empty: the photo at the top is not used
         seen["start"] = [sl["path"].name for sl in app.slots]
         app.update_preview()
-        seen["one"] = app.warn.get()
+        seen["empty"] = (app.warn.get(), app.info.get(), drawn[-1].shape)
+        seen["row_off"] = [w.instate(["disabled"]) for w in app._main_photo_widgets[:4]]
+        seen["banner"] = app.multi_banner.winfo_manager() == "pack"
         seen["main_off"] = app.params["zoom"].widgets[0].instate(["disabled"])
+        app.add_var.set("a.png")
+        app.add_chosen()
+        app.update_preview()
+        seen["one"] = app.warn.get()
         app.add_var.set("b.png")
         app.add_chosen()
         app.add_slot(photos / "c.png")
@@ -343,6 +355,8 @@ def test_multi_photo_tab(tmp_path, monkeypatch):
         app.multi.set(False)
         app.on_multi()
         seen["main_on"] = not app.params["zoom"].widgets[0].instate(["disabled"])
+        seen["row_on"] = [w.instate(["disabled"]) for w in app._main_photo_widgets[:4]]
+        seen["banner_off"] = app.multi_banner.winfo_manager()
         self.destroy()
 
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
@@ -351,7 +365,12 @@ def test_multi_photo_tab(tmp_path, monkeypatch):
         ui.run_gui(tmp_path)
     except tk.TclError as e:
         pytest.skip(f"no usable display: {e}")
-    assert seen["start"] == ["a.png"] and "almeno 2 foto" in seen["one"]
+    warn, info, shape = seen["empty"]
+    assert seen["start"] == [] and "almeno 2 foto" in warn and "nessuna foto" in info
+    assert seen["single"] == (40, 60) and shape == (2, 2)  # photo gone: plain ball
+    assert "almeno 2 foto" in seen["one"] and "ora 1" in seen["one"]
+    assert seen["row_off"] == [True] * 4 and seen["banner"]  # label, name, Sfoglia, ↻
+    assert seen["row_on"] == [False] * 4 and seen["banner_off"] == ""
     assert seen["main_off"] and seen["main_on"]
     assert seen["spans"] == ["120", "120", "120"]
     assert seen["sel0"] == ("1", False)

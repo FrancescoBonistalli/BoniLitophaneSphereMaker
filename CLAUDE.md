@@ -139,8 +139,10 @@ the cap on/off + "capovolta" checkboxes are always visible, `_cap_options`;
 "Più foto" tab `_multi_page`: `slots` = [{path, raw field contents, sector}],
 one editor (`slot_params`) loaded with the selected slot, `_resector` gives
 full-width photos the new sector when photos are added/removed, the main
-tab's PHOTO_KEYS/faces/photo widgets are disabled while it is on (not stored
-in presets);
+tab's PHOTO_KEYS/faces widgets and the whole photo row at the top are
+disabled while it is on, with `multi_banner` under the row; the list starts
+empty and the top photo is never used (preview: plain ball with 0 photos, the
+photo alone with 1, + warning; not stored in presets);
 explanations: a small "ⓘ" per parameter/option (`_info`) opens a floating
 popup (`show_info`; click/wheel/Esc/move closes it) — no hover text area, so
 the window never changes height; `Spec.hint` is the text; `Spec` lists in

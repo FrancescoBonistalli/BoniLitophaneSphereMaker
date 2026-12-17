@@ -27,7 +27,7 @@ import subprocess
 import sys
 import threading
 import traceback
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 
 from litho_sphere.config import PHOTO_KEYS, SphereConfig, load_defaults, photo_configs
@@ -485,17 +485,31 @@ def run_gui(workdir: Path) -> None:
                 "per ricaricarle. La foto non fa parte delle impostazioni.")).grid(
                     row=0, column=4, pady=(0, 4))
             self.refresh_presets()
-            ttk.Label(top, text="Foto").grid(row=1, column=0, sticky="w")
+            photo_lab = ttk.Label(top, text="Foto")
+            photo_lab.grid(row=1, column=0, sticky="w")
             self.photo_var = tk.StringVar()
             self.photo_box = ttk.Combobox(top, textvariable=self.photo_var, width=34)
             self.photo_box.grid(row=1, column=1, sticky="ew", padx=4)
             self.photo_box.bind("<<ComboboxSelected>>", lambda e: self.on_photo())
             browse = ttk.Button(top, text="Sfoglia…", command=self.browse)
             browse.grid(row=1, column=2)
-            self._main_photo_widgets = [self.photo_box, browse]
-            ttk.Button(top, text="↻", width=3, command=self.refresh_photos).grid(
-                row=1, column=3, padx=(4, 0))
+            reload = ttk.Button(top, text="↻", width=3, command=self.refresh_photos)
+            reload.grid(row=1, column=3, padx=(4, 0))
+            # The whole row is greyed out while "Più foto" is on (on_multi).
+            self._main_photo_widgets = [photo_lab, self.photo_box, browse, reload]
             top.columnconfigure(1, weight=1)
+            # Disabled comboboxes: grey text too, not only the arrow.
+            style = ttk.Style(root)
+            style.map("TCombobox", foreground=[
+                ("disabled", "#8c8c8c"), *style.map("TCombobox", "foreground")])
+            # Shown under the row only while "Più foto" is on.
+            self.multi_banner = ttk.Label(
+                right, foreground="#c25a00", justify="left",
+                text="⚠ «Più foto» è attivo: la foto qui sopra non si può scegliere e non "
+                     "viene usata. Le foto della palla si scelgono in Avanzate → scheda "
+                     "«Più foto».")
+            self._wrapped.append((self.multi_banner, "right"))
+            self._banner_after = top
             self.photo_info = tk.StringVar()
             bar = ttk.Frame(right)
             bar.pack(fill="x")
@@ -755,7 +769,8 @@ def run_gui(workdir: Path) -> None:
                 ttk.Button(box, text=text, command=cmd).grid(row=r, column=1, sticky="ew",
                                                              padx=(4, 0))
             self.add_var = tk.StringVar()
-            self.add_box = ttk.Combobox(box, textvariable=self.add_var, state="readonly")
+            self.add_box = ttk.Combobox(box, textvariable=self.add_var, state="readonly",
+                                        postcommand=self.refresh_photos)  # new files too
             self.add_box.grid(row=3, column=0, sticky="ew", pady=(4, 0))
             add = ttk.Frame(box)
             add.grid(row=3, column=1, sticky="ew", padx=(4, 0), pady=(4, 0))
@@ -798,14 +813,20 @@ def run_gui(workdir: Path) -> None:
                 w.state(["!disabled"] if on else ["disabled"])
 
         def on_multi(self) -> None:
-            """"Foto diverse" switched: start the list with the chosen photo;
-            the single-photo settings it replaces are greyed out."""
-            if self.multi.get() and not self.slots:
-                p = self.photo_path()
-                if p is not None and p.is_file():
-                    self.add_slot(p)
+            """"Foto diverse" switched: the single photo (row at the top, its
+            settings) is greyed out and no longer used, also not in the preview;
+            the ball's photos are only the ones in the list."""
             on = self.multi.get()
             self._enable(self._main_photo_widgets, not on)
+            if on:
+                self.multi_banner.pack(fill="x", after=self._banner_after, pady=(2, 0))
+                self.photo_info.set("")
+            else:
+                self.multi_banner.pack_forget()
+                self.refresh_photos()
+                p = self.photo_path()
+                if p is not None:
+                    self.name_var.set(p.stem)
             self.multi_note.set(
                 "Foto diverse attive (scheda avanzata «Più foto»): posizione, ritaglio, "
                 "tono e numero di copie si regolano lì, foto per foto." if on else "")
@@ -1089,7 +1110,7 @@ def run_gui(workdir: Path) -> None:
             if not self.photo_var.get() and photos:
                 self.photo_var.set(photos[0].name)
                 self.on_photo()
-            elif not photos:
+            elif not photos and not self.multi.get():
                 self.photo_info.set(f"Nessuna foto in {self.photos_dir}: usa Sfoglia…")
 
         def photo_path(self) -> Path | None:
@@ -1124,7 +1145,7 @@ def run_gui(workdir: Path) -> None:
 
         def on_photo(self) -> None:
             p = self.photo_path()
-            if p is not None:
+            if p is not None and not self.multi.get():  # else: named after the list
                 self.name_var.set(p.stem)
             self.schedule_preview()
 
@@ -1294,6 +1315,14 @@ def run_gui(workdir: Path) -> None:
                     cfgs = self.photo_cfgs(cfg)
                     photos = [self._load(sl["path"]) for sl in self.slots]
                     self._show_slots_info(photos, cfgs)
+                elif self.multi.get():
+                    # "Più foto" with < 2 photos: only the list counts (never the
+                    # photo chosen at the top); one photo alone in its place.
+                    b = no_photo
+                    if self.slots:
+                        b = self._load(self.slots[0]["path"])
+                        cfg = replace(cfg, **self.slot_values()[0], faces=1)
+                        self._show_slots_info([b], [cfg])
                 else:
                     b = self.brightness()
                     if b is None:
@@ -1314,6 +1343,8 @@ def run_gui(workdir: Path) -> None:
             if multi:
                 parts = [f"{len(cfgs)} foto in spicchi da {eff.sector:.0f}°, "
                          f"{eff.lat_min:.0f}° … {eff.lat_max:.0f}°"]
+            elif self.multi.get() and b is no_photo:
+                parts = ["Più foto: nessuna foto nell'elenco"]
             else:
                 parts = [f"Foto: {eff.lat_min:.0f}° … {eff.lat_max:.0f}°, larghezza "
                          f"{eff.lon_span:.0f}° × {eff.faces} copie"]
@@ -1330,8 +1361,8 @@ def run_gui(workdir: Path) -> None:
                                   else "foto intera: niente da spostare")
             warnings = list(info.warnings)
             if self.multi.get() and not multi:
-                warnings.insert(0, "Più foto: servono almeno 2 foto nell'elenco (per ora "
-                                   "vale la foto scelta in alto).")
+                warnings.insert(0, "Più foto: aggiungi almeno 2 foto all'elenco (scheda "
+                                   f"«Più foto»; ora {len(self.slots)}).")
             self.warn.set("\n".join(f"⚠ {w}" for w in warnings))
 
         def _show_slots_info(self, photos: list, cfgs: list[SphereConfig]) -> None:
