@@ -9,7 +9,9 @@ the cap, warnings below the ball; tone, mesh and cap settings appear with
 **Impostazioni → Salva…** stores all the parameters under a name
 (`presets/<name>.toml`); pick it from the list next time to reuse them for
 another ball (the photo is not part of it). Different photos around the
-same ball: **Avanzate → Più foto** (see "Different photos" below).
+same ball: **Avanzate → Più foto** (see "Different photos" below). The
+mouse wheel only scrolls the panel: it never changes a number, a drop-down
+choice or the tab under the pointer (use the arrows, the keyboard or a click).
 Uninstall: `./install.sh --uninstall`.
 
 The same from the command line:

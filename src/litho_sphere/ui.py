@@ -41,6 +41,9 @@ VIEW_LON, VIEW_ELEV = 0.0, 0.0  # start view: front face, at the equator height 
 VIEW_SNAP = 4.0  # view sliders snap to the start view within this (deg)
 PAN_STEP = 10  # arrow buttons move the photo by this much (% of the margin)
 UI_SCALES = (0.75, 1.0, 1.25)  # "Interfaccia" zoom choices (fonts, text width, preview)
+# Wheel / touchpad events (X11 before Tk 9 sends Button-4/5; TouchpadScroll is Tk 9).
+WHEEL_EVENTS = tuple(f"<{m}{e}>" for m in ("", "Shift-", "Alt-", "Shift-Alt-", "Control-")
+                     for e in ("MouseWheel", "Button-4", "Button-5")) + ("<TouchpadScroll>",)
 WRAP = 520  # wrap width of the long texts on the right at 100 % (px)
 PRESETS_DIR = "presets"  # named settings, in the work folder
 PRESET_OPTIONS = ("use_cap", "flip", "keep_ball")  # GUI checkboxes saved with a preset
@@ -451,6 +454,15 @@ def run_gui(workdir: Path) -> None:
             self.multi_preset: dict | None = None
             self.showing_original = False  # list box shows the preset's file list
             self._info_anchor = None
+            # The wheel only scrolls: Tk's own bindings that change a number
+            # (spinbox), a drop-down choice (combobox) or the tab (notebook) are
+            # removed, so the event goes on to the panel's scrolling (bind_all).
+            for cls in ("TSpinbox", "TCombobox", "TNotebook", "TScale", "Spinbox", "Scale"):
+                for seq in WHEEL_EVENTS:
+                    try:
+                        root.bind_class(cls, seq, "")
+                    except tk.TclError:  # event unknown to this Tk version
+                        pass
             for seq in ("<Button-1>", "<Button-4>", "<Button-5>", "<MouseWheel>",
                         "<Escape>"):
                 root.bind(seq, lambda e: self.close_info(), add="+")

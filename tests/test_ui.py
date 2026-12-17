@@ -244,6 +244,55 @@ def test_window_opens(tmp_path, monkeypatch):
 
 @pytest.mark.skipif(not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"),
                     reason="no display")
+def test_wheel_does_not_change_values(tmp_path, monkeypatch):
+    """The mouse wheel never changes a number, a drop-down choice or the tab
+    (only scrolls), so scrolling the panel can't alter settings by mistake."""
+    tk = pytest.importorskip("tkinter")
+    from PIL import Image
+
+    from litho_sphere import ui
+
+    photos = tmp_path / "photos"
+    photos.mkdir()
+    for name in ("a.png", "b.png", "c.png"):
+        Image.fromarray(np.full((40, 60), 100, np.uint8)).save(photos / name)
+    seen = {}
+
+    def mainloop(self, n=0):
+        app = self.app
+        self.update_idletasks()
+        spin = app.params["zoom"].widgets[0]
+        before = (app.params["zoom"].var.get(), app.photo_var.get(), app.add_var.get(),
+                  app.notebook.index("current"))
+        for w in (spin, app.photo_box, app.add_box, app.notebook):
+            for delta in (-120, 120, -120):
+                w.event_generate("<MouseWheel>", delta=delta)
+            for seq in ("<Button-4>", "<Button-5>"):
+                w.event_generate(seq)
+        self.update_idletasks()
+        # ... and goes on to the panel instead: the page scrolls.
+        page = spin
+        while not hasattr(page, "canvas"):
+            page = page.master
+        page.event_generate("<Enter>")  # the wheel now scrolls this page
+        page.canvas.yview_moveto(0)
+        spin.event_generate("<MouseWheel>", delta=-120)
+        seen["scrolled"] = page.canvas.yview()[0] > 0
+        self.update_idletasks()
+        seen["values"] = before, (app.params["zoom"].var.get(), app.photo_var.get(),
+                                  app.add_var.get(), app.notebook.index("current"))
+        self.destroy()
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setattr(tk.Tk, "mainloop", mainloop)
+    try:
+        ui.run_gui(tmp_path)
+    except tk.TclError as e:
+        pytest.skip(f"no usable display: {e}")
+    before, after = seen["values"]
+    assert after == before and seen["scrolled"]
+
+
 def test_info_popups(tmp_path, monkeypatch):
     """Explanations: each parameter has an "ⓘ" that opens a floating popup
     (click again, click elsewhere or Esc closes it)."""

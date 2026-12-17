@@ -145,7 +145,10 @@ empty and the top photo is never used (preview: plain ball with 0 photos, the
 photo alone with 1, + warning; presets: see below);
 explanations: a small "ⓘ" per parameter/option (`_info`) opens a floating
 popup (`show_info`; click/wheel/Esc/move closes it) — no hover text area, so
-the window never changes height; `Spec.hint` is the text; `Spec` lists in
+the window never changes height; the wheel never changes values: Tk's
+wheel bindings of TSpinbox/TCombobox/TNotebook/… are removed in `_build`
+(`WHEEL_EVENTS`), so it scrolls the page (`ScrollFrame`, bind_all) —
+`test_wheel_does_not_change_values`; `Spec.hint` is the text; `Spec` lists in
 ui.py; cap ones from `cap_defaults.toml` sections), Generate = `build_jobs`:
 the CLI commands (litho-sphere, litho-cap, litho-lid) in subprocesses, only
 non-default options, output streamed to the log; the plain ball is deleted
