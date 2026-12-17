@@ -118,9 +118,21 @@ def test_presets_roundtrip(tmp_path):
     for bad in ("", "a/b", ".x"):
         with pytest.raises(ValueError):
             preset_path(tmp_path, bad)
+    assert data["photos"] == []
+    # "Più foto" presets: [photo.1] … in order (10 after 9), listed apart.
+    photos = [{"file": f"f{i}.jpg", "zoom": 1.0 + i / 10, "invert": i % 2 == 0}
+              for i in range(1, 12)]
+    multi = preset_path(tmp_path / "presets", "tante")
+    save_preset(multi, sphere, cap, {}, photos)
+    assert "[photo.1]\nfile = \"f1.jpg\"" in multi.read_text()
+    assert load_preset(multi)["photos"] == photos
+    assert list_presets(tmp_path / "presets", multi=True) == ["tante"]
+    assert list_presets(tmp_path / "presets", multi=False) == ['palla "80"']
+    assert list_presets(tmp_path / "presets") == ['palla "80"', "tante"]
     path.write_text("not = [toml")
     with pytest.raises(ValueError):
         load_preset(path)
+    assert list_presets(tmp_path / "presets", multi=False) == ['palla "80"']  # still listed
     assert list_presets(tmp_path / "nothing") == []
 
 
@@ -390,6 +402,122 @@ def test_multi_photo_tab(tmp_path, monkeypatch):
     # Standard decorations are listed after the photos and resolve to decorations/.
     assert seen["lists"] == ["a.png", "b.png", "c.png", f"decorations/{snow.name}"]
     assert seen["decor"] == (snow, f"decorations/{snow.name}")
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"),
+                    reason="no display")
+def test_multi_photo_presets(tmp_path, monkeypatch):
+    """"Più foto" presets: saved per photo, listed only in that mode, the
+    original file list, applied to the first photos when there are fewer."""
+    tk = pytest.importorskip("tkinter")
+    from tkinter import messagebox, simpledialog
+
+    from PIL import Image
+
+    from litho_sphere import ui
+
+    photos = tmp_path / "photos"
+    photos.mkdir()
+    for name in ("a.png", "b.png", "c.png", "d.png"):
+        Image.fromarray(np.full((40, 60), 100, np.uint8)).save(photos / name)
+    seen = {}
+
+    def mainloop(self, n=0):
+        app = self.app
+        names = iter(["uno", "quattro"])
+        monkeypatch.setattr(simpledialog, "askstring", lambda *a, **k: next(names))
+        app.save_preset()  # one photo
+        app.multi.set(True)
+        app.on_multi()
+        seen["list_multi_empty"] = (list(app.preset_box["values"]), app.preset_var.get())
+        for name in ("a.png", "b.png", "c.png", "d.png"):
+            app.add_slot(photos / name)
+        for i, sl in enumerate(app.slots):
+            sl["raw"]["zoom"] = f"1.{i + 1}"
+        app.slots[2]["raw"]["invert"] = True
+        app.save_preset()
+        text = (tmp_path / "presets" / "quattro.toml").read_text()
+        seen["file"] = [f"[photo.{i}]" in text for i in range(1, 6)] + ['"d.png"' in text]
+        seen["list_multi"] = list(app.preset_box["values"])
+        seen["btn_after_save"] = app.orig_btn.instate(["!disabled"])
+
+        def clear():
+            while app.slots:
+                app.slot_sel = 0
+                app.remove_slot()
+
+        # Fewer photos already in the list: the first 3 settings apply to them.
+        clear()
+        app._set_multi_preset(None)
+        app.preset_var.set("")
+        seen["btn_off"] = app.orig_btn.instate(["disabled"])
+        for name in ("d.png", "b.png", "c.png"):
+            app.add_slot(photos / name)  # main tab settings (zoom 1)
+        app.load_preset("quattro")
+        seen["applied"] = ([sl["raw"]["zoom"] for sl in app.slots],
+                           [sl["raw"]["invert"] for sl in app.slots],
+                           [sl["raw"]["lon_span"] for sl in app.slots], app.status.get())
+        # The original list, read-only, and back.
+        app.toggle_original()
+        seen["original"] = (list(app.slot_list.get(0, "end")),
+                            str(app.slot_list["state"]), app.orig_note.get())
+        app.toggle_original()
+        seen["back"] = list(app.slot_list.get(0, "end"))
+        # "Applica lista originale": all or nothing.
+        popups = []
+        monkeypatch.setattr(messagebox, "showwarning", lambda *a, **k: popups.append(a[1]))
+        monkeypatch.setattr(messagebox, "askyesno", lambda *a, **k: popups.append(a[1]) or True)
+        (photos / "d.png").rename(photos / "d_moved.png")
+        app.apply_original()
+        seen["apply_missing"] = (popups[:], [sl["path"].name for sl in app.slots])
+        (photos / "d_moved.png").rename(photos / "d.png")
+        popups.clear()
+        app.apply_original()
+        seen["apply_ok"] = (popups[:], [sl["path"].name for sl in app.slots],
+                            [sl["raw"]["zoom"] for sl in app.slots],
+                            [sl["raw"]["lon_span"] for sl in app.slots], app.status.get())
+        # Empty list: the photos added later get the settings of their place.
+        clear()
+        app.load_preset("quattro")
+        seen["status_empty"] = app.status.get()
+        app.add_slot(photos / "b.png")
+        app.add_slot(photos / "a.png")
+        seen["added"] = [sl["raw"]["zoom"] for sl in app.slots]
+        app.multi.set(False)
+        app.on_multi()
+        seen["list_single"] = (list(app.preset_box["values"]), app.multi_preset,
+                               app.orig_btn.instate(["disabled"]))
+        self.destroy()
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setattr(tk.Tk, "mainloop", mainloop)
+    try:
+        ui.run_gui(tmp_path)
+    except tk.TclError as e:
+        pytest.skip(f"no usable display: {e}")
+    assert seen["list_multi_empty"] == ([], "")
+    assert seen["file"] == [True, True, True, True, False, True]
+    assert seen["list_multi"] == ["quattro"] and seen["btn_after_save"] and seen["btn_off"]
+    zooms, inverts, spans, status = seen["applied"]
+    assert zooms == ["1.1", "1.2", "1.3"] and inverts == [False, False, True]
+    assert spans == ["120", "120", "120"]  # full width for 4 -> full width for 3
+    assert "per 4 foto" in status and "dalla foto" not in status
+    items, state, note = seen["original"]
+    assert items == ["1. a.png  ← ora: d.png", "2. b.png  ✓ già in elenco",
+                     "3. c.png  ✓ già in elenco", "4. d.png"] and state == "disabled"
+    assert "4 foto in quest'ordine" in note and "ora nell'elenco: 3" in note
+    assert seen["back"] == ["1. d.png", "2. b.png", "3. c.png"]
+    popups, names = seen["apply_missing"]
+    assert len(popups) == 1 and "foto 4: d.png" in popups[0] and "foto 1" not in popups[0]
+    assert names == ["d.png", "b.png", "c.png"]  # unchanged
+    popups, names, zooms, spans, status = seen["apply_ok"]
+    assert len(popups) == 1 and "Sostituire le 3 foto" in popups[0]  # the confirmation
+    assert names == ["a.png", "b.png", "c.png", "d.png"]
+    assert zooms == ["1.1", "1.2", "1.3", "1.4"] and spans == ["90"] * 4
+    assert "4 foto aggiunte" in status
+    assert "si applicano alle foto che aggiungi" in seen["status_empty"]
+    assert seen["added"] == ["1.1", "1.2"]
+    assert seen["list_single"] == (["uno"], None, True)
 
 
 def test_preview_several_photos():

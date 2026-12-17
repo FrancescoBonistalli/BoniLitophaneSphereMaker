@@ -7,7 +7,9 @@ commands as the CLI (litho-sphere, litho-cap, litho-lid) one after the other
 in a subprocess, with their output in the log. Files go to output/.
 
 Named settings ("Impostazioni"): every parameter + the cap options saved as
-presets/<name>.toml in the work folder, to reuse them for other balls.
+presets/<name>.toml in the work folder, to reuse them for other balls. With
+"Più foto" on, presets also hold each photo's settings ([photo.1], …) and
+only those presets are listed.
 
 "Più foto" (advanced tab): different photos around the ball, one equal
 sector each, every photo with its own position / crop / tone settings
@@ -253,10 +255,22 @@ def preset_path(folder: Path, name: str) -> Path:
     return folder / f"{name}.toml"
 
 
-def list_presets(folder: Path) -> list[str]:
+def list_presets(folder: Path, multi: bool | None = None) -> list[str]:
+    """Preset names; `multi` True / False = only the "Più foto" ones (with
+    [photo.N] sections) / only the others (None = all)."""
     if not folder.is_dir():
         return []
-    return sorted((p.stem for p in folder.glob("*.toml")), key=str.lower)
+    names = []
+    for p in folder.glob("*.toml"):
+        if multi is not None:
+            try:
+                is_multi = bool(load_preset(p)["photos"])
+            except (OSError, ValueError):
+                is_multi = False  # broken file: listed with the normal ones
+            if is_multi != multi:
+                continue
+        names.append(p.stem)
+    return sorted(names, key=str.lower)
 
 
 def _toml_value(v) -> str:
@@ -267,27 +281,39 @@ def _toml_value(v) -> str:
     return json.dumps(str(v), ensure_ascii=False)  # a valid TOML basic string
 
 
-def save_preset(path: Path, sphere: dict, cap: dict, options: dict) -> None:
+def save_preset(path: Path, sphere: dict, cap: dict, options: dict,
+                photos: list[dict] | None = None) -> None:
     """Write the settings as TOML: [sphere] / [cap] = SphereConfig / CapConfig
     fields (all of them, so a preset doesn't change if the defaults do),
-    [options] = the GUI checkboxes."""
+    [options] = the GUI checkboxes. "Più foto" presets add, in order,
+    [photo.1], [photo.2], … = each photo's PHOTO_KEYS + `file` (its name when
+    saved, shown to tell which photos to add, in which order)."""
     lines = [f"# Litho Sphere settings ({path.stem}), written by litho-ui."]
-    for sec, values in (("sphere", sphere), ("cap", cap), ("options", options)):
+    sections = [("sphere", sphere), ("cap", cap), ("options", options)]
+    sections += [(f"photo.{i}", ph) for i, ph in enumerate(photos or [], start=1)]
+    for sec, values in sections:
         lines += ["", f"[{sec}]"] + [f"{k} = {_toml_value(v)}" for k, v in values.items()]
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def load_preset(path: Path) -> dict[str, dict]:
-    """{"sphere": {...}, "cap": {...}, "options": {...}} (missing sections empty).
-    ValueError if the file is not valid TOML."""
+def load_preset(path: Path) -> dict:
+    """{"sphere": {...}, "cap": {...}, "options": {...}, "photos": [{...}, …]}
+    (missing sections empty; photos in [photo.N] order, [] for a one-photo
+    preset). ValueError if the file is not valid TOML."""
     import tomllib
 
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as e:
         raise ValueError(f"{path.name}: file non valido ({e})") from None
-    return {sec: dict(data.get(sec, {})) for sec in ("sphere", "cap", "options")}
+    out = {sec: dict(data.get(sec, {})) for sec in ("sphere", "cap", "options")}
+    photos = data.get("photo", {})
+    if not isinstance(photos, dict) or not all(
+            k.isdigit() and isinstance(v, dict) for k, v in photos.items()):
+        raise ValueError(f"{path.name}: sezioni [photo.N] non valide")
+    out["photos"] = [dict(photos[k]) for k in sorted(photos, key=int)]
+    return out
 
 
 # ---------------------------------------------------------------- GUI
@@ -421,6 +447,9 @@ def run_gui(workdir: Path) -> None:
             # Explanations: a small "ⓘ" opens a popup (show_info); any click,
             # wheel, Esc or window move/resize closes it.
             self._info_pop: tk.Toplevel | None = None
+            # Loaded / saved "Più foto" preset: {"name", "photos": [{file, PHOTO_KEYS}]}.
+            self.multi_preset: dict | None = None
+            self.showing_original = False  # list box shows the preset's file list
             self._info_anchor = None
             for seq in ("<Button-1>", "<Button-4>", "<Button-5>", "<MouseWheel>",
                         "<Escape>"):
@@ -482,7 +511,10 @@ def run_gui(workdir: Path) -> None:
             self._info(top, (
                 "Impostazioni: salva con un nome tutti i parametri (palla, foto, tappo) "
                 f"in {PRESETS_DIR}/ per riusarli con altre palle; sceglile dall'elenco "
-                "per ricaricarle. La foto non fa parte delle impostazioni.")).grid(
+                "per ricaricarle. La foto non fa parte delle impostazioni.\n\n"
+                "Con «Più foto» attivo l'elenco mostra solo le impostazioni salvate con "
+                "più foto, e Salva… salva anche quelle di ogni foto, in ordine (foto 1, "
+                "2, 3…); caricandole valgono per le foto dell'elenco nello stesso ordine.")).grid(
                     row=0, column=4, pady=(0, 4))
             self.refresh_presets()
             photo_lab = ttk.Label(top, text="Foto")
@@ -781,6 +813,31 @@ def run_gui(workdir: Path) -> None:
                 "Aggiungi: mette in fondo all'elenco la foto scelta (da photos/) o quelle "
                 "scelte con Sfoglia…, con le impostazioni della scheda «Palla e foto». "
                 "La stessa foto si può aggiungere più volte.")).pack(side="left")
+            orig = ttk.Frame(box)
+            orig.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(4, 0))
+            self.orig_btn = ttk.Button(orig, text="Mostra lista file originale",
+                                       command=self.toggle_original, state="disabled")
+            self.orig_btn.pack(side="left")
+            self.apply_orig_btn = ttk.Button(orig, text="Applica lista originale",
+                                             command=self.apply_original, state="disabled")
+            self.apply_orig_btn.pack(side="left", padx=(4, 0))
+            self._info(orig, (
+                "Si attivano scegliendo in alto delle impostazioni salvate con più foto.\n\n"
+                "«Mostra lista file originale»: mostra nel riquadro i file usati al "
+                "salvataggio, nell'ordine, e accanto le foto già nell'elenco in quella "
+                "posizione: così sai quante foto aggiungere e in che ordine (premi di "
+                "nuovo per tornare all'elenco vero).\n\n«Applica lista originale»: cerca "
+                "quei file tra le foto (photos/) e le decorazioni e, se li trova tutti "
+                "con lo stesso nome, li mette nell'elenco al posto di quelle presenti; "
+                "se ne manca anche uno solo non cambia nulla e dice quali mancano.\n\n"
+                "Le impostazioni di foto 1, 2, 3… vanno alla 1ª, 2ª, 3ª foto "
+                "dell'elenco, anche a quelle aggiunte dopo; con meno foto valgono solo "
+                "le prime.")).pack(side="left")
+            self.orig_note = tk.StringVar()
+            lab = ttk.Label(box, textvariable=self.orig_note, foreground="#666",
+                            justify="left")
+            lab.grid(row=5, column=0, columnspan=2, sticky="w")
+            self._wrapped.append((lab, "right"))
             box.columnconfigure(0, weight=1)
 
             self.slot_title = tk.StringVar()
@@ -830,16 +887,39 @@ def run_gui(workdir: Path) -> None:
             self.multi_note.set(
                 "Foto diverse attive (scheda avanzata «Più foto»): posizione, ritaglio, "
                 "tono e numero di copie si regolano lì, foto per foto." if on else "")
+            self.refresh_presets()  # the presets of this mode
             self._slots_changed()
 
         def _show_slots(self) -> None:
             """Refresh the list and the editor of the selected photo."""
             n = len(self.slots)
+            mp = self.multi_preset
+            original = self.showing_original and mp is not None
+            self.slot_list.configure(state="normal")
             self.slot_list.delete(0, "end")
-            for i, sl in enumerate(self.slots):
-                self.slot_list.insert("end", f"{i + 1}. {sl['path'].name}")
+            if original:  # read-only view of the files used when the preset was saved
+                for i, ph in enumerate(mp["photos"]):
+                    f = Path(str(ph.get("file", "?")))
+                    row = f"{i + 1}. {f.name if f.is_absolute() else f}"
+                    if i < n:  # the photo already in that place, next to it
+                        cur = self.slots[i]["path"]
+                        row += ("  ✓ già in elenco" if self.photo_name(cur) == str(f)
+                                else f"  ← ora: {cur.name}")
+                    self.slot_list.insert("end", row)
+                self.slot_list.configure(state="disabled")
+                self.orig_note.set(
+                    f"File di «{mp['name']}» quando è stato salvato: aggiungi "
+                    f"{len(mp['photos'])} foto in quest'ordine (ora nell'elenco: {n}).")
+            else:
+                for i, sl in enumerate(self.slots):
+                    self.slot_list.insert("end", f"{i + 1}. {sl['path'].name}")
+                self.orig_note.set("")
+            self.orig_btn.configure(text="Torna all'elenco delle foto" if original
+                                    else "Mostra lista file originale")
+            self.orig_btn.state(["!disabled"] if mp else ["disabled"])
+            self.apply_orig_btn.state(["!disabled"] if mp else ["disabled"])
             sel = self.slot_sel
-            if sel is not None:
+            if sel is not None and not original:
                 self.slot_list.selection_set(sel)
                 self.slot_list.see(sel)
                 self._slot_loading = True
@@ -851,12 +931,15 @@ def run_gui(workdir: Path) -> None:
                 size = f" ({px[0]} × {px[1]} px)" if px else ""
                 self.slot_title.set(f"Foto {sel + 1} di {n}: {name}{size}")
             else:
-                self.slot_title.set("Aggiungi le foto, poi sceglile dall'elenco per "
-                                    "regolarle." if not n else "Scegli una foto dall'elenco.")
+                self.slot_title.set(
+                    "Lista originale: torna all'elenco delle foto per regolarle." if original
+                    else "Aggiungi le foto, poi sceglile dall'elenco per regolarle." if not n
+                    else "Scegli una foto dall'elenco.")
                 self.slot_pan_info.set("")
-            self._enable(self._slot_widgets, sel is not None)
+            self._enable(self._slot_widgets, sel is not None and not original)
 
         def _slots_changed(self) -> None:
+            self.showing_original = False  # back to the real list
             self._show_slots()
             if self.multi.get() and self.slots:
                 first = self.slots[0]["path"].stem
@@ -864,6 +947,67 @@ def run_gui(workdir: Path) -> None:
                                   f"{first}_{len(self.slots)}foto")
             self.update_adv_note()
             self.schedule_preview()
+
+        def toggle_original(self) -> None:
+            """Show / hide the file list of the loaded "Più foto" preset."""
+            self.showing_original = not self.showing_original and bool(self.multi_preset)
+            self._show_slots()
+
+        def original_files(self) -> tuple[list[Path], list[str]]:
+            """The loaded "Più foto" preset's files found as saved (photos/,
+            decorations/, or the same absolute path) and the names not found."""
+            found, missing = [], []
+            for i, ph in enumerate(self.multi_preset["photos"] if self.multi_preset else []):
+                name = str(ph.get("file", "")).strip()
+                p = self.resolve_photo(name) if name else None
+                if p is not None and p.is_file():
+                    found.append(p)
+                else:
+                    missing.append(f"foto {i + 1}: {name or '(nome non salvato)'}")
+            return found, missing
+
+        def apply_original(self) -> None:
+            """Put the preset's original files in the list, all or nothing."""
+            mp = self.multi_preset
+            if not mp:
+                return
+            found, missing = self.original_files()
+            if missing:
+                messagebox.showwarning("Lista originale", (
+                    f"Non ho trovato questi file di «{mp['name']}» tra le foto "
+                    f"({self.photos_dir}) e le decorazioni:\n\n" + "\n".join(missing)
+                    + "\n\nL'elenco non è cambiato: aggiungi le foto a mano (vedi «Mostra "
+                    "lista file originale») o rimetti i file con lo stesso nome."))
+                return
+            if self.slots and not messagebox.askyesno("Lista originale", (
+                    f"Sostituire le {len(self.slots)} foto dell'elenco con le "
+                    f"{len(found)} della lista originale di «{mp['name']}»?")):
+                return
+            sector = 360.0 / len(found)
+            self.slots = [{"path": p, "raw": self._preset_raw(ph), "sector": sector}
+                          for p, ph in zip(found, mp["photos"], strict=True)]
+            self.slot_sel = 0
+            self._slots_changed()
+            self.status.set(f"✔ Lista originale di «{mp['name']}»: {len(found)} foto "
+                            "aggiunte con le loro impostazioni")
+
+        def _set_multi_preset(self, preset: dict | None) -> None:
+            self.multi_preset = preset
+            self.showing_original = False
+            if hasattr(self, "slot_list"):
+                self._show_slots()
+
+        def _preset_raw(self, ph: dict, unknown: list | None = None, i: int = 0) -> dict:
+            """A photo section of a preset -> raw field contents (missing keys:
+            default value, like the other presets)."""
+            raw = {}
+            for k in PHOTO_KEYS:
+                p = self.slot_params[k]
+                v = ph.get(k, p.default)
+                raw[k] = bool(v) if p.spec.kind == "bool" else Param.fmt(v)
+            if unknown is not None:
+                unknown += [f"foto {i + 1}: {k}" for k in ph if k not in (*PHOTO_KEYS, "file")]
+            return raw
 
         def _slot_store(self, key: str) -> None:
             if not getattr(self, "_slot_loading", False) and self.slot_sel is not None:
@@ -890,12 +1034,18 @@ def run_gui(workdir: Path) -> None:
                 sl["sector"] = new
 
         def add_slot(self, path: Path) -> None:
-            """Append a photo with the main tab's settings."""
-            raw = {k: self.params[k].var.get() for k in PHOTO_KEYS}
-            try:
-                sector = SphereConfig(**self.sphere_values()).sector
-            except ValueError:
-                sector = 360.0
+            """Append a photo with the settings of the same photo of the loaded
+            "Più foto" preset, else with the main tab's ones."""
+            mp, i = self.multi_preset, len(self.slots)
+            if mp and i < len(mp["photos"]):
+                raw = self._preset_raw(mp["photos"][i])
+                sector = 360.0 / len(mp["photos"])  # its width then: _resector adapts it
+            else:
+                raw = {k: self.params[k].var.get() for k in PHOTO_KEYS}
+                try:
+                    sector = SphereConfig(**self.sphere_values()).sector
+                except ValueError:
+                    sector = 360.0
             self.slots.append({"path": path, "raw": raw, "sector": sector})
             self._resector()
             self.slot_sel = len(self.slots) - 1
@@ -1225,7 +1375,14 @@ def run_gui(workdir: Path) -> None:
             return {k: getattr(self, k).get() for k in PRESET_OPTIONS}
 
         def refresh_presets(self) -> None:
-            self.preset_box["values"] = list_presets(self.presets_dir)
+            """Presets of the current mode: with "Più foto" on only the ones
+            saved with several photos, else only the others."""
+            multi = hasattr(self, "multi") and self.multi.get()
+            names = list_presets(self.presets_dir, multi=multi)
+            self.preset_box["values"] = names
+            if self.preset_var.get() not in names:
+                self.preset_var.set("")
+                self._set_multi_preset(None)
 
         def save_preset(self) -> None:
             try:
@@ -1233,11 +1390,20 @@ def run_gui(workdir: Path) -> None:
                 cap = {k: p.get() for k, p in self.cap_params.items()}
                 SphereConfig(**sphere)
                 CapConfig(**cap)
+                photos = None
+                if self.multi.get():  # + each photo's own settings, in order
+                    if not self.slots:
+                        raise ValueError("Più foto: aggiungi le foto all'elenco prima di "
+                                         "salvare.")
+                    photos = [{"file": self.photo_name(sl["path"]), **v}
+                              for sl, v in zip(self.slots, self.slot_values(), strict=True)]
             except ValueError as e:
                 messagebox.showerror("Parametri non validi", str(e))
                 return
             name = simpledialog.askstring(
-                "Salva impostazioni", "Nome delle impostazioni (es. «palla 80 due foto»):",
+                "Salva impostazioni",
+                f"Nome delle impostazioni per {len(photos)} foto (es. «palla 80 tre foto»):"
+                if photos else "Nome delle impostazioni (es. «palla 80 due foto»):",
                 initialvalue=self.preset_var.get(), parent=self.root)
             if name is None:
                 return
@@ -1250,10 +1416,12 @@ def run_gui(workdir: Path) -> None:
                     "Sovrascrivere?", f"Le impostazioni «{path.stem}» esistono già: "
                     "sostituirle con quelle attuali?"):
                 return
-            save_preset(path, sphere, cap, self.options())
-            self.refresh_presets()
+            save_preset(path, sphere, cap, self.options(), photos)
             self.preset_var.set(path.stem)
-            self.status.set(f"✔ Impostazioni «{path.stem}» salvate in {PRESETS_DIR}/")
+            self.refresh_presets()
+            self._set_multi_preset({"name": path.stem, "photos": photos} if photos else None)
+            self.status.set(f"✔ Impostazioni «{path.stem}» salvate in {PRESETS_DIR}/"
+                            + (f" ({len(photos)} foto)" if photos else ""))
 
         def load_preset(self, name: str | None = None) -> None:
             name = name or self.preset_var.get()
@@ -1278,6 +1446,24 @@ def run_gui(workdir: Path) -> None:
                     unknown.append(k)
             self.preset_var.set(name)
             msg = f"✔ Caricate le impostazioni «{name}»"
+            photos = data["photos"]
+            if photos:  # each photo's settings to the photo in the same place
+                n_set, n = len(photos), len(self.slots)
+                for i, sl in enumerate(self.slots[:n_set]):
+                    sl["raw"] = self._preset_raw(photos[i], unknown, i)
+                    sl["sector"] = 360.0 / n_set
+                self._resector()
+                self._set_multi_preset({"name": name, "photos": photos})
+                self._slots_changed()
+                msg += f" per {n_set} foto"
+                if n < n_set:
+                    msg += (f": applicate alle {n} foto dell'elenco, le altre andranno alle "
+                            "prossime che aggiungi" if n else
+                            ": si applicano alle foto che aggiungi, in ordine")
+                elif n > n_set:
+                    msg += f" (dalla foto {n_set + 1} in poi nulla cambia)"
+            else:
+                self._set_multi_preset(None)
             if unknown:  # e.g. a parameter renamed or removed since it was saved
                 msg += " (ignorati: " + ", ".join(unknown) + ")"
             self.status.set(msg)
@@ -1292,6 +1478,7 @@ def run_gui(workdir: Path) -> None:
                 return
             preset_path(self.presets_dir, name).unlink(missing_ok=True)
             self.preset_var.set("")
+            self._set_multi_preset(None)
             self.refresh_presets()
             self.status.set(f"Impostazioni «{name}» eliminate.")
 

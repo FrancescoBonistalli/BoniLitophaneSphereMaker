@@ -142,7 +142,7 @@ full-width photos the new sector when photos are added/removed, the main
 tab's PHOTO_KEYS/faces widgets and the whole photo row at the top are
 disabled while it is on, with `multi_banner` under the row; the list starts
 empty and the top photo is never used (preview: plain ball with 0 photos, the
-photo alone with 1, + warning; not stored in presets);
+photo alone with 1, + warning; presets: see below);
 explanations: a small "ⓘ" per parameter/option (`_info`) opens a floating
 popup (`show_info`; click/wheel/Esc/move closes it) — no hover text area, so
 the window never changes height; `Spec.hint` is the text; `Spec` lists in
@@ -153,7 +153,16 @@ unless "Tieni anche la palla senza tappo". Named settings ("Impostazioni"):
 `save_preset`/`load_preset` -> `<workdir>/presets/<name>.toml`, sections
 [sphere]/[cap] (all fields, so defaults changing later don't alter a preset)
 + [options] (`PRESET_OPTIONS` checkboxes); on load missing keys = default,
-unknown keys ignored and listed in the status. Started from the menu, stdout/err
+unknown keys ignored and listed in the status. "Più foto" presets add
+[photo.1], [photo.2], … (PHOTO_KEYS + `file` = name when saved); the preset
+list shows only them with the switch on, only the others with it off
+(`list_presets(multi=)`); loaded ones go to the slots by position, also to
+slots added later (`multi_preset`, `add_slot`), sector = 360/N saved so
+`_resector` adapts full-width photos; "Mostra lista file originale"
+(`toggle_original`) shows the saved file list read-only in the list box, each
+next to the slot in that place; "Applica lista originale" (`apply_original`,
+`original_files`) replaces the slots with those files only if all are found
+(`resolve_photo`), else a popup lists the missing ones. Started from the menu, stdout/err
 go to `~/.local/state/litho-sphere/ui.log`. "Interfaccia" zoom (`UI_SCALES` 75/100/125 %,
 `set_ui_scale`): scales the Tk named fonts + the log font, wrap widths, and
 the preview below 100 %. It and the "Avanzate" checkbox (off on the first

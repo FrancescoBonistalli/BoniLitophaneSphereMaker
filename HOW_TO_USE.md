@@ -101,8 +101,25 @@ and `--lon-center` are shared.
 In the app: **Avanzate → Più foto**, tick *Foto diverse intorno alla palla*,
 add the photos (each one starts with the settings of *Palla e foto*), pick one
 in the list to adjust its own position, crop and tone; **Su / Giù** change the
-order. The single-photo settings are greyed out meanwhile. Presets don't store
-the photo list.
+order. The photo row at the top and the single-photo settings are greyed out
+meanwhile (the list starts empty; the preview shows only its photos).
+
+Settings for several photos: with *Foto diverse* ticked, **Impostazioni →
+Salva…** also stores each photo's own settings, in order (`[photo.1]`,
+`[photo.2]`, … in the file, with the photo's file name), and the list shows
+only these presets (untick to see the others). Loading one gives photo 1's
+settings to the first photo of the list, photo 2's to the second, and so on,
+also to photos added afterwards; with fewer photos only the first settings
+are used. **Mostra lista file originale** shows the files used when it was
+saved (greyed, read-only), each one next to the photo now in that place
+("✓ già in elenco" if it is the same file, "← ora: x.png" if not), so you know
+how many photos to add and in which order; press it again to get your list
+back. **Applica lista originale** looks for those files in `photos/` and
+`decorations/` (or at the same full path, for photos picked elsewhere) and, if
+it finds every one with the same name, puts them in the list with their
+settings, replacing the photos there (it asks first). If even one is missing
+it changes nothing and a popup lists the missing files. The photos themselves
+are not stored.
 
 ## Standard decorations
 
