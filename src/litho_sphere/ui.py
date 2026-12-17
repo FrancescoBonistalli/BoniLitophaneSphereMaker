@@ -35,7 +35,7 @@ from litho_sphere.decorations import DECORATIONS_DIR
 from litho_sphere.light_cap import CAP_DEFAULTS_FILE, LID_ONLY, LID_SHARED, CapConfig
 
 WM_CLASS = "litho-sphere"  # Tk window class: the menu entry matches "Litho-sphere"
-VIEW_LON, VIEW_ELEV = 0.0, 15.0  # start view: front face, a bit from above (deg)
+VIEW_LON, VIEW_ELEV = 0.0, 0.0  # start view: front face, at the equator height (deg)
 VIEW_SNAP = 4.0  # view sliders snap to the start view within this (deg)
 PAN_STEP = 10  # arrow buttons move the photo by this much (% of the margin)
 UI_SCALES = (0.75, 1.0, 1.25)  # "Interfaccia" zoom choices (fonts, text width, preview)

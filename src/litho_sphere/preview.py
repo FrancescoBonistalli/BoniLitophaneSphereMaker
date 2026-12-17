@@ -277,7 +277,7 @@ class PreviewRenderer:
         cap: CapConfig | None = None,
         size: int = 560,
         view_lon: float | None = None,
-        view_elev: float = 15.0,
+        view_elev: float = 0.0,
         outline: bool = True,
     ) -> tuple[Image.Image, PreviewInfo]:
         """See the module function `render`."""
@@ -321,7 +321,7 @@ def render(
     cap: CapConfig | None = None,
     size: int = 560,
     view_lon: float | None = None,
-    view_elev: float = 15.0,
+    view_elev: float = 0.0,
     outline: bool = True,
 ) -> tuple[Image.Image, PreviewInfo]:
     """Preview image (size x size) and info for a photo brightness array.
