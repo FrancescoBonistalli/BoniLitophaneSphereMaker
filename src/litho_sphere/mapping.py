@@ -9,18 +9,23 @@ without gaps. Rings get fewer vertices near the poles (where they are small)
 and in areas without relief, keeping edges close to the target length.
 
 The image is placed equirectangularly (longitude -> column, latitude -> row)
-and `ThicknessField` turns (theta, phi) into wall thickness in mm.
+and `ThicknessField` turns (theta, phi) into wall thickness in mm;
+`MultiField` does it for different photos around the ball, one per sector.
+`prepare_field` builds either from the photo(s).
 """
 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
 from litho_sphere.config import SphereConfig
+from litho_sphere.image import prepare_image
 
 MAX_HALVINGS = 6  # base_count is a multiple of 2**MAX_HALVINGS
 MIN_RING = 8  # never fewer vertices than this on a ring
@@ -174,10 +179,12 @@ class ThicknessField:
 
     OVERSAMPLE = 3  # stored image pixels per mesh vertex spacing
 
-    def __init__(self, brightness: np.ndarray, cfg: SphereConfig):
+    def __init__(self, brightness: np.ndarray, cfg: SphereConfig, wrap: bool = True):
+        """`wrap=False`: the neighbouring sectors hold other photos (MultiField),
+        so the photo's edges never blend into its own opposite edge."""
         self.cfg = cfg
         # Photo fills its whole face -> its edges meet the next copy's edges.
-        self.wrap = cfg.lon_span >= cfg.sector - 1e-9
+        self.wrap = wrap and cfg.lon_span >= cfg.sector - 1e-9
 
         # Anti-aliasing, done once: keep the photo at ~OVERSAMPLE pixels per
         # vertex, then low-pass it to the vertex spacing. Shrinking straight
@@ -194,6 +201,10 @@ class ThicknessField:
         self.img = np.clip(img, 0.0, 1.0)
 
     def __call__(self, theta: np.ndarray, phi: np.ndarray) -> np.ndarray:
+        return self.sample(theta, phi)[0]
+
+    def sample(self, theta: np.ndarray, phi: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Thickness (mm) and whether each point lies on the photo."""
         cfg = self.cfg
         h, w = self.img.shape
         lat = 90.0 - np.degrees(theta)
@@ -235,7 +246,64 @@ class ThicknessField:
         if k is not None:  # ramp up from the top edge instead of a step
             d = cfg.radius * np.radians(np.maximum(cfg.lat_max - lat, 0.0))
             t = np.minimum(t, cfg.base_thickness + k * d)
-        return t
+        return t, inside
+
+
+class MultiField:
+    """Different photos around the ball: field i (config from
+    `config.photo_configs`) covers sector i only. Same interface as
+    ThicknessField; `cfg` is the shared config with the latitude band
+    widened to hold every photo (for the mesh layout and the cap checks)."""
+
+    def __init__(self, fields: Sequence[ThicknessField]):
+        self.fields = list(fields)
+        c0 = self.fields[0].cfg
+        self.n = len(self.fields)
+        if self.n < 2 or any(f.cfg.faces != self.n for f in self.fields):
+            raise ValueError("MultiField: need >= 2 fields made with photo_configs()")
+        self.cfg = replace(c0, lat_min=min(f.cfg.lat_min for f in self.fields),
+                           lat_max=max(f.cfg.lat_max for f in self.fields),
+                           lon_span=c0.sector)
+
+    def sector_of(self, phi: np.ndarray) -> np.ndarray:
+        """Index of the photo whose sector holds azimuth phi (radians)."""
+        sector = self.cfg.sector
+        lon = (np.degrees(phi) - self.cfg.lon_center + sector / 2) % 360.0
+        return np.minimum((lon // sector).astype(np.intp), self.n - 1)
+
+    def __call__(self, theta: np.ndarray, phi: np.ndarray) -> np.ndarray:
+        return self.sample(theta, phi)[0]
+
+    def sample(self, theta: np.ndarray, phi: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        theta, phi = np.broadcast_arrays(theta, phi)
+        s = self.sector_of(phi)
+        t = np.empty(theta.shape)
+        inside = np.zeros(theta.shape, dtype=bool)
+        for i, f in enumerate(self.fields):
+            m = s == i
+            if m.any():
+                t[m], inside[m] = f.sample(theta[m], phi[m])
+        return t, inside
+
+
+def prepare_field(
+    source: str | Path | np.ndarray | Sequence[str | Path | np.ndarray],
+    cfg: SphereConfig | Sequence[SphereConfig],
+) -> tuple[ThicknessField | MultiField, SphereConfig]:
+    """Photo(s) -> thickness field + effective config (see prepare_image).
+
+    One photo: `source` + its config (repeated on cfg.faces faces). Several
+    photos: a list of sources + the matching list from
+    `config.photo_configs`; the effective config is MultiField.cfg.
+    """
+    if isinstance(cfg, SphereConfig):
+        brightness, eff = prepare_image(source, cfg)
+        return ThicknessField(brightness, eff), eff
+    if len(source) != len(cfg):
+        raise ValueError("one config per photo needed")
+    fields = [ThicknessField(*prepare_image(src, c), wrap=False) for src, c in zip(source, cfg)]
+    field = MultiField(fields)
+    return field, field.cfg
 
 
 def top_edge_slope(cfg: SphereConfig) -> float | None:

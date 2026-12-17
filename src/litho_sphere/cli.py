@@ -1,4 +1,9 @@
-"""Command line interface: `litho-sphere photo.jpg -o ball.stl [options]`."""
+"""Command line interface: `litho-sphere photo.jpg -o ball.stl [options]`.
+
+Several photos (`litho-sphere a.jpg b.jpg c.jpg`): the ball is split into one
+equal sector per photo; `--photo-param N KEY=VALUE` gives photo N its own
+value of a per-photo setting (config.PHOTO_KEYS).
+"""
 
 from __future__ import annotations
 
@@ -8,13 +13,18 @@ import time
 
 _T_START = time.perf_counter()  # before the heavy imports, so the total is honest
 
+from dataclasses import fields  # noqa: E402
 from datetime import datetime  # noqa: E402
 from pathlib import Path  # noqa: E402
 
-from litho_sphere.config import SphereConfig, load_defaults  # noqa: E402
+from litho_sphere.config import (  # noqa: E402
+    PHOTO_KEYS,
+    SphereConfig,
+    load_defaults,
+    photo_configs,
+)
 from litho_sphere.export import check_mesh, export_stl  # noqa: E402
-from litho_sphere.image import prepare_image  # noqa: E402
-from litho_sphere.mapping import ThicknessField  # noqa: E402
+from litho_sphere.mapping import prepare_field  # noqa: E402
 from litho_sphere.mesh import build_mesh  # noqa: E402
 
 
@@ -26,8 +36,16 @@ def build_parser() -> argparse.ArgumentParser:
                     "Defaults come from src/litho_sphere/defaults.toml.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    p.add_argument("image", type=Path, help="input photo (jpg, png, ...)")
-    p.add_argument("-o", "--output", type=Path, help="output STL (default: output/<image>.stl)")
+    p.add_argument("image", type=Path, nargs="+",
+                   help="input photo (jpg, png, ...); several photos = one sector each "
+                        "around the ball (--faces is then the number of photos)")
+    p.add_argument("-o", "--output", type=Path,
+                   help="output STL (default: output/<first image>.stl)")
+    p.add_argument("--photo-param", nargs=2, action="append", default=[],
+                   metavar=("N", "KEY=VALUE"),
+                   help="own value for photo N (1 = first) of one of: "
+                        + ", ".join(PHOTO_KEYS) + "; repeatable (e.g. --photo-param 2 "
+                        "zoom=1.5); other photos keep the options above")
 
     g = p.add_argument_group("ball geometry (mm)")
     g.add_argument("--diameter", type=float, default=d.diameter)
@@ -100,21 +118,36 @@ def main(argv: list[str] | None = None) -> int:
             resolution=args.resolution,
             smooth_resolution=args.smooth_resolution,
         )
+        own = parse_photo_params(args.photo_param, len(args.image))
+        if len(args.image) > 1:
+            cfgs: SphereConfig | list[SphereConfig] = photo_configs(cfg, own)
+        else:
+            cfgs = SphereConfig(**{**{f.name: getattr(cfg, f.name) for f in fields(cfg)},
+                                   **own[0]})
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
 
-    if not args.image.is_file():
-        print(f"error: photo not found: {args.image}", file=sys.stderr)
-        return 2
-    out = args.output or Path("output") / f"{args.image.stem}.stl"
+    for img in args.image:
+        if not img.is_file():
+            print(f"error: photo not found: {img}", file=sys.stderr)
+            return 2
+    out = args.output or Path("output") / f"{args.image[0].stem}.stl"
 
     timer = _Timer()
-    print(f"Photo   {args.image}")
-    brightness, eff = prepare_image(args.image, cfg)
-    print(f"        {eff.faces} face(s), lon-span {eff.lon_span:.1f} deg, "
-          f"lat {eff.lat_min:.1f}..{eff.lat_max:.1f} deg{timer.lap()}")
-    mesh = build_mesh(ThicknessField(brightness, eff), eff)
+    if isinstance(cfgs, SphereConfig):
+        print(f"Photo   {args.image[0]}")
+        field, eff = prepare_field(args.image[0], cfgs)
+        print(f"        {eff.faces} face(s), lon-span {eff.lon_span:.1f} deg, "
+              f"lat {eff.lat_min:.1f}..{eff.lat_max:.1f} deg{timer.lap()}")
+    else:
+        field, eff = prepare_field(args.image, cfgs)
+        for i, (img, f) in enumerate(zip(args.image, field.fields)):
+            c = f.cfg
+            print(f"{'Photos' if i == 0 else '':8}{i + 1}. {img}: centre {c.lon_center:.0f} "
+                  f"deg, lon-span {c.lon_span:.1f} deg, lat {c.lat_min:.1f}..{c.lat_max:.1f} deg")
+        print(f"        {len(args.image)} sectors of {eff.sector:.0f} deg{timer.lap()}")
+    mesh = build_mesh(field, eff)
     print(f"Mesh    {len(mesh.faces):,} triangles{timer.lap()}")
     report = check_mesh(mesh)
     ex = " x ".join(f"{e:.1f}" for e in report.extents_mm)
@@ -132,6 +165,38 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr)
         return 1
     return 0
+
+
+def parse_photo_params(items: list[list[str]], n: int) -> list[dict]:
+    """--photo-param N KEY=VALUE pairs -> one dict of own values per photo."""
+    d = SphereConfig()
+    own: list[dict] = [{} for _ in range(n)]
+    for num, kv in items:
+        try:
+            i = int(num)
+        except ValueError:
+            raise ValueError(f"--photo-param: {num!r} is not a photo number") from None
+        if not 1 <= i <= n:
+            raise ValueError(f"--photo-param: photo {i} doesn't exist ({n} given)")
+        key, sep, raw = kv.partition("=")
+        key = key.strip().replace("-", "_")
+        if not sep or key not in PHOTO_KEYS:
+            raise ValueError(f"--photo-param: need KEY=VALUE with KEY one of {', '.join(PHOTO_KEYS)}")
+        default = getattr(d, key)
+        raw = raw.strip()
+        if isinstance(default, bool):
+            if raw.lower() not in ("true", "false", "1", "0", "yes", "no"):
+                raise ValueError(f"--photo-param: {key} needs true or false")
+            value = raw.lower() in ("true", "1", "yes")
+        elif isinstance(default, float):
+            try:
+                value = float(raw)
+            except ValueError:
+                raise ValueError(f"--photo-param: {key}={raw!r} is not a number") from None
+        else:
+            value = raw
+        own[i - 1][key] = value
+    return own
 
 
 class _Timer:

@@ -9,6 +9,10 @@ in a subprocess, with their output in the log. Files go to output/.
 Named settings ("Impostazioni"): every parameter + the cap options saved as
 presets/<name>.toml in the work folder, to reuse them for other balls.
 
+"Più foto" (advanced tab): different photos around the ball, one equal
+sector each, every photo with its own position / crop / tone settings
+(config.PHOTO_KEYS); Generate passes them as `--photo-param N KEY=VALUE`.
+
 `litho-ui --install-desktop` / `--uninstall-desktop`: applications-menu
 entry (desktop.py). Labels are in Italian (the user's language).
 """
@@ -26,7 +30,7 @@ import traceback
 from dataclasses import dataclass, fields
 from pathlib import Path
 
-from litho_sphere.config import SphereConfig, load_defaults
+from litho_sphere.config import PHOTO_KEYS, SphereConfig, load_defaults, photo_configs
 from litho_sphere.light_cap import CAP_DEFAULTS_FILE, LID_ONLY, LID_SHARED, CapConfig
 
 WM_CLASS = "litho-sphere"  # Tk window class: the menu entry matches "Litho-sphere"
@@ -185,14 +189,36 @@ class Job:
     output: Path
 
 
-def build_jobs(photo: Path, name: str, sphere: dict, cap: dict | None, flip: bool,
-               out_dir: Path) -> list[Job]:
+def _photo_opts(per_photo: list[dict], defaults: dict) -> list[str]:
+    """--photo-param N KEY=VALUE for the per-photo values that differ from
+    the defaults."""
+    out: list[str] = []
+    for i, values in enumerate(per_photo, 1):
+        for k, v in values.items():
+            if v != defaults[k]:
+                text = ("true" if v else "false") if isinstance(v, bool) else (
+                    f"{v:g}" if isinstance(v, float) else str(v))
+                out += ["--photo-param", str(i), f"{k}={text}"]
+    return out
+
+
+def build_jobs(photo: Path | list[Path], name: str, sphere: dict, cap: dict | None,
+               flip: bool, out_dir: Path, per_photo: list[dict] | None = None) -> list[Job]:
     """The CLI commands Generate runs: ball, then (with the cap) cap and lid.
     The lid goes to out_dir/lid.stl, or <name>_lid.stl if its parameters
-    differ from the defaults."""
+    differ from the defaults. Several photos: a list of paths + per_photo
+    (their own PHOTO_KEYS values; the sphere dict's ones are then unused)."""
     ball = out_dir / f"{name}.stl"
-    jobs = [Job("Palla", _py("litho_sphere.cli", "main") + [str(photo), "-o", str(ball)]
-                + _opts(sphere, load_defaults()), ball)]
+    defaults = load_defaults()
+    if per_photo is None:
+        argv = [str(photo)] + _opts(sphere, defaults)
+    else:
+        shared = {k: v for k, v in sphere.items() if k not in PHOTO_KEYS and k != "faces"}
+        argv = ([str(p) for p in photo] + _opts(shared, defaults)
+                + _photo_opts(per_photo, defaults))
+    n_photos = 1 if per_photo is None else len(photo)
+    jobs = [Job("Palla", _py("litho_sphere.cli", "main") + argv[:n_photos]
+                + ["-o", str(ball)] + argv[n_photos:], ball)]
     if cap is None:
         return jobs
     d = {f.name: getattr(CapConfig(), f.name) for f in fields(CapConfig)}
@@ -290,7 +316,11 @@ def run_gui(workdir: Path) -> None:
             return f"{v:g}" if isinstance(v, float) else str(v)
 
         def get(self):
-            s, v = self.spec, self.var.get()
+            return self.parse(self.spec, self.var.get())
+
+        @staticmethod
+        def parse(s: Spec, v):
+            """Value of a field's raw content (the var's value), checked."""
             if s.kind == "bool":
                 return bool(v)
             if s.kind == "choice":
@@ -351,6 +381,11 @@ def run_gui(workdir: Path) -> None:
             self.params: dict[str, Param] = {}
             self.cap_params: dict[str, Param] = {}
             self._photo_cache: dict[Path, np.ndarray] = {}
+            self._photo_px: dict[Path, tuple[int, int]] = {}  # full size (w, h)
+            # "Più foto": [{"path": Path, "raw": {key: field content}, "sector": deg}]
+            self.slots: list[dict] = []
+            self.slot_sel: int | None = None
+            self.slot_params: dict[str, Param] = {}
             self._pending = None
             self._tkimg = None
             self.renderer = PreviewRenderer()  # keeps the work between frames
@@ -443,7 +478,9 @@ def run_gui(workdir: Path) -> None:
             self.photo_box = ttk.Combobox(top, textvariable=self.photo_var, width=34)
             self.photo_box.grid(row=1, column=1, sticky="ew", padx=4)
             self.photo_box.bind("<<ComboboxSelected>>", lambda e: self.on_photo())
-            ttk.Button(top, text="Sfoglia…", command=self.browse).grid(row=1, column=2)
+            browse = ttk.Button(top, text="Sfoglia…", command=self.browse)
+            browse.grid(row=1, column=2)
+            self._main_photo_widgets = [self.photo_box, browse]
             ttk.Button(top, text="↻", width=3, command=self.refresh_photos).grid(
                 row=1, column=3, padx=(4, 0))
             top.columnconfigure(1, weight=1)
@@ -470,7 +507,8 @@ def run_gui(workdir: Path) -> None:
                     "anche l'anteprima, per gli schermi piccoli). Resta salvata per le "
                     "prossime volte."))
             adv.bind("<Enter>", lambda e: self.hint.set(
-                "Avanzate: mostra le schede «Tono e mesh» e «Tappo luce». Nascoste, i "
+                "Avanzate: mostra le schede «Tono e mesh», «Più foto» e «Tappo luce». "
+                "Nascoste, i "
                 "loro valori valgono lo stesso (predefiniti, o quelli delle impostazioni "
                 "caricate)."))
             self.adv_note = tk.StringVar()
@@ -486,25 +524,36 @@ def run_gui(workdir: Path) -> None:
             self.notebook, self.adv_pages = nb, []
             d = SphereConfig()
             raw = load_defaults()
+            self.multi_note = tk.StringVar()
             for title, secs in (("Palla e foto", SPHERE_SECTIONS[:2]),
                                 ("Tono e mesh", SPHERE_SECTIONS[2:])):
                 page = ScrollFrame(nb)
                 nb.add(page, text=title)
+                lab = ttk.Label(page.inner, textvariable=self.multi_note, foreground="#c25a00",
+                                justify="left")
+                lab.pack(fill="x", padx=6)
+                self._wrapped.append((lab, "right"))
                 for sec, specs in secs:
                     self._section(page.inner, sec, specs,
                                   {s.name: raw.get(s.name, getattr(d, s.name)) for s in specs},
                                   self.params)
                     if sec == "Posizione della foto":
-                        self._pan_pad(page.inner)
+                        self._main_photo_widgets += self._pan_pad(
+                            page.inner, self.params, self.pan_info)
                 if title != "Palla e foto":
                     self.adv_pages.append(page)
                 else:
                     row = ttk.Frame(page.inner)
                     row.pack(fill="x", padx=6, pady=(0, 6))
-                    ttk.Button(row, text="Larghezza senza ritaglio",
-                               command=self.no_crop_width).pack(side="left")
+                    b = ttk.Button(row, text="Larghezza senza ritaglio",
+                                   command=self.no_crop_width)
+                    b.pack(side="left")
+                    self._main_photo_widgets.append(b)
                     ttk.Button(row, text="Valori predefiniti",
                                command=self.reset).pack(side="right")
+            self._main_photo_widgets += [w for k in (*PHOTO_KEYS, "faces")
+                                         for w in self.params[k].widgets]
+            self._multi_page(nb, raw)
             page = ScrollFrame(nb)
             nb.add(page, text="Tappo luce")
             self.adv_pages.append(page)
@@ -572,37 +621,249 @@ def run_gui(workdir: Path) -> None:
                 except OSError as e:
                     self.status.set(f"Zoom interfaccia non salvato: {e}")
 
-        def _pan_pad(self, parent) -> None:
-            """Arrow buttons that move the photo inside its area (pan_x / pan_y)."""
+        def _pan_pad(self, parent, store: dict[str, Param], info: tk.StringVar) -> list:
+            """Arrow buttons that move the photo inside its area (pan_x / pan_y
+            of `store`); returns the buttons."""
             row = ttk.Frame(parent)
             row.pack(fill="x", padx=6, pady=(0, 4))
             ttk.Label(row, text="Sposta la foto").pack(side="left", padx=(0, 6))
+            buttons = []
             for text, key, step in (("←", "pan_x", -PAN_STEP), ("→", "pan_x", PAN_STEP),
                                     ("↑", "pan_y", PAN_STEP), ("↓", "pan_y", -PAN_STEP)):
                 b = ttk.Button(row, text=text, width=3,
-                               command=lambda k=key, d=step: self.nudge(k, d))
+                               command=lambda k=key, d=step: self.nudge(k, d, store))
                 b.pack(side="left", padx=1)
-            ttk.Button(row, text="Centra", command=self.center_photo).pack(
-                side="left", padx=(6, 0))
-            ttk.Label(row, textvariable=self.pan_info, foreground="#666").pack(
+                buttons.append(b)
+            b = ttk.Button(row, text="Centra", command=lambda: self.center_photo(store))
+            b.pack(side="left", padx=(6, 0))
+            buttons.append(b)
+            ttk.Label(row, textvariable=info, foreground="#666").pack(
                 side="left", padx=(8, 0))
             for w in row.pack_slaves():
                 w.bind("<Enter>", lambda e: self.hint.set(
                     f"Sposta la foto nel suo riquadro sulla palla ({PAN_STEP} % per clic). "
                     "Funziona solo dove zoom o ritaglio (Adatta = crop) tagliano via una "
                     "parte della foto: il margine disponibile è scritto qui accanto."))
+            return buttons
 
-        def nudge(self, key: str, delta: float) -> None:
-            p = self.params[key]
+        def nudge(self, key: str, delta: float, store: dict[str, Param] | None = None) -> None:
+            p = (self.params if store is None else store)[key]
             try:
                 v = p.get()
             except ValueError:
                 v = 0.0
             p.var.set(Param.fmt(float(max(-100, min(100, v + delta)))))
 
-        def center_photo(self) -> None:
+        def center_photo(self, store: dict[str, Param] | None = None) -> None:
             for k in ("pan_x", "pan_y"):
-                self.params[k].reset()
+                (self.params if store is None else store)[k].reset()
+
+        # ------------------------------------------------------------ several photos
+        def _multi_page(self, nb, raw: dict) -> None:
+            """Advanced tab "Più foto": the photo list and the settings of the
+            selected photo."""
+            page = ScrollFrame(nb)
+            nb.add(page, text="Più foto")
+            self.adv_pages.append(page)
+            inner = page.inner
+            self.multi = tk.BooleanVar(value=False)
+            chk = ttk.Checkbutton(inner, text="Foto diverse intorno alla palla",
+                                  variable=self.multi, command=self.on_multi)
+            chk.pack(anchor="w", padx=6, pady=(6, 2))
+            lab = ttk.Label(inner, foreground="#666", justify="left", text=(
+                "La palla è divisa in spicchi uguali, uno per foto, nell'ordine dell'elenco "
+                "(da sinistra a destra vista da fuori; la prima è al centro della vista "
+                "iniziale). Ogni foto ha posizione, ritaglio e tono suoi; diametro, "
+                "spessori, rotazione e mesh sono comuni (schede «Palla e foto» e «Tono e "
+                "mesh»)."))
+            lab.pack(fill="x", padx=6)
+            self._wrapped.append((lab, "right"))
+            chk.bind("<Enter>", lambda e: self.hint.set(
+                "Foto diverse: al posto delle copie della stessa foto, ogni foto "
+                "dell'elenco ha il suo spicchio (360° / numero di foto)."))
+
+            box = ttk.Frame(inner)
+            box.pack(fill="x", padx=6, pady=(6, 2))
+            self.slot_list = tk.Listbox(box, height=5, exportselection=False,
+                                        activestyle="none")
+            self.slot_list.grid(row=0, column=0, rowspan=3, sticky="nsew")
+            self.slot_list.bind("<<ListboxSelect>>", lambda e: self._on_slot_click())
+            for r, (text, cmd) in enumerate((("Su", lambda: self.move_slot(-1)),
+                                             ("Giù", lambda: self.move_slot(1)),
+                                             ("Rimuovi", self.remove_slot))):
+                ttk.Button(box, text=text, command=cmd).grid(row=r, column=1, sticky="ew",
+                                                             padx=(4, 0))
+            self.add_var = tk.StringVar()
+            self.add_box = ttk.Combobox(box, textvariable=self.add_var, state="readonly")
+            self.add_box.grid(row=3, column=0, sticky="ew", pady=(4, 0))
+            add = ttk.Frame(box)
+            add.grid(row=3, column=1, sticky="ew", padx=(4, 0), pady=(4, 0))
+            ttk.Button(add, text="Aggiungi", command=self.add_chosen).pack(side="left")
+            ttk.Button(add, text="Sfoglia…", command=self.browse_slots).pack(
+                side="left", padx=(4, 0))
+            box.columnconfigure(0, weight=1)
+            for w in (self.add_box, *add.pack_slaves()):
+                w.bind("<Enter>", lambda e: self.hint.set(
+                    "Aggiungi: mette in fondo all'elenco la foto scelta (da photos/) o quelle "
+                    "scelte con Sfoglia…, con le impostazioni della scheda «Palla e foto». "
+                    "La stessa foto si può aggiungere più volte."))
+
+            self.slot_title = tk.StringVar()
+            ttk.Label(inner, textvariable=self.slot_title, font="TkHeadingFont").pack(
+                anchor="w", padx=6, pady=(8, 0))
+            spec = {s.name: s for _, specs in SPHERE_SECTIONS for s in specs}
+            pos = [spec[k] for k in PHOTO_KEYS if k not in ("gamma", "contrast", "invert")]
+            tone = [spec[k] for k in ("gamma", "contrast", "invert")]
+            self._section(inner, "Posizione e ritaglio di questa foto", pos,
+                          {s.name: raw[s.name] for s in pos}, self.slot_params)
+            self.slot_pan_info = tk.StringVar()
+            self._slot_widgets = self._pan_pad(inner, self.slot_params, self.slot_pan_info)
+            row = ttk.Frame(inner)
+            row.pack(fill="x", padx=6, pady=(0, 4))
+            b = ttk.Button(row, text="Larghezza senza ritaglio",
+                           command=lambda: self.no_crop_width(slot=True))
+            b.pack(side="left")
+            self._slot_widgets.append(b)
+            self._section(inner, "Tono di questa foto", tone,
+                          {s.name: raw[s.name] for s in tone}, self.slot_params)
+            for k, p in self.slot_params.items():
+                self._slot_widgets += p.widgets
+                p.var.trace_add("write", lambda *a, k=k: self._slot_store(k))
+            self._show_slots()
+
+        @staticmethod
+        def _enable(widgets, on: bool) -> None:
+            for w in widgets:
+                w.state(["!disabled"] if on else ["disabled"])
+
+        def on_multi(self) -> None:
+            """"Foto diverse" switched: start the list with the chosen photo;
+            the single-photo settings it replaces are greyed out."""
+            if self.multi.get() and not self.slots:
+                p = self.photo_path()
+                if p is not None and p.is_file():
+                    self.add_slot(p)
+            on = self.multi.get()
+            self._enable(self._main_photo_widgets, not on)
+            self.multi_note.set(
+                "Foto diverse attive (scheda avanzata «Più foto»): posizione, ritaglio, "
+                "tono e numero di copie si regolano lì, foto per foto." if on else "")
+            self._slots_changed()
+
+        def _show_slots(self) -> None:
+            """Refresh the list and the editor of the selected photo."""
+            n = len(self.slots)
+            self.slot_list.delete(0, "end")
+            for i, sl in enumerate(self.slots):
+                self.slot_list.insert("end", f"{i + 1}. {sl['path'].name}")
+            sel = self.slot_sel
+            if sel is not None:
+                self.slot_list.selection_set(sel)
+                self.slot_list.see(sel)
+                self._slot_loading = True
+                for k, p in self.slot_params.items():
+                    p.var.set(self.slots[sel]["raw"][k])
+                self._slot_loading = False
+                name = self.slots[sel]["path"].name
+                px = self._photo_px.get(self.slots[sel]["path"])
+                size = f" ({px[0]} × {px[1]} px)" if px else ""
+                self.slot_title.set(f"Foto {sel + 1} di {n}: {name}{size}")
+            else:
+                self.slot_title.set("Aggiungi le foto, poi sceglile dall'elenco per "
+                                    "regolarle." if not n else "Scegli una foto dall'elenco.")
+                self.slot_pan_info.set("")
+            self._enable(self._slot_widgets, sel is not None)
+
+        def _slots_changed(self) -> None:
+            self._show_slots()
+            if self.multi.get() and self.slots:
+                first = self.slots[0]["path"].stem
+                self.name_var.set(first if len(self.slots) < 2 else
+                                  f"{first}_{len(self.slots)}foto")
+            self.update_adv_note()
+            self.schedule_preview()
+
+        def _slot_store(self, key: str) -> None:
+            if not getattr(self, "_slot_loading", False) and self.slot_sel is not None:
+                self.slots[self.slot_sel]["raw"][key] = self.slot_params[key].var.get()
+
+        def _on_slot_click(self) -> None:
+            cur = self.slot_list.curselection()
+            if cur:
+                self.slot_sel = cur[0]
+                self._show_slots()
+                self.schedule_preview()
+
+        def _resector(self) -> None:
+            """New number of photos: a photo that filled its sector (or no longer
+            fits) gets the new sector's width."""
+            new = 360.0 / max(1, len(self.slots))
+            for sl in self.slots:
+                try:
+                    span = float(str(sl["raw"]["lon_span"]).replace(",", "."))
+                except ValueError:
+                    span = new
+                if span >= sl["sector"] - 1e-6 or span > new:
+                    sl["raw"]["lon_span"] = Param.fmt(new)
+                sl["sector"] = new
+
+        def add_slot(self, path: Path) -> None:
+            """Append a photo with the main tab's settings."""
+            raw = {k: self.params[k].var.get() for k in PHOTO_KEYS}
+            try:
+                sector = SphereConfig(**self.sphere_values()).sector
+            except ValueError:
+                sector = 360.0
+            self.slots.append({"path": path, "raw": raw, "sector": sector})
+            self._resector()
+            self.slot_sel = len(self.slots) - 1
+            self._slots_changed()
+
+        def add_chosen(self) -> None:
+            name = self.add_var.get()
+            if name:
+                self.add_slot(self.photos_dir / name)
+
+        def browse_slots(self) -> None:
+            files = filedialog.askopenfilenames(
+                title="Aggiungi foto", initialdir=self.photos_dir if
+                self.photos_dir.is_dir() else self.workdir,
+                filetypes=[("Immagini", " ".join("*" + e for e in sorted(PHOTO_EXT))),
+                           ("Tutti i file", "*")])
+            for f in files:
+                self.add_slot(Path(f))
+
+        def move_slot(self, step: int) -> None:
+            i = self.slot_sel
+            if i is None or not 0 <= i + step < len(self.slots):
+                return
+            self.slots[i], self.slots[i + step] = self.slots[i + step], self.slots[i]
+            self.slot_sel = i + step
+            self._slots_changed()
+
+        def remove_slot(self) -> None:
+            i = self.slot_sel
+            if i is None:
+                return
+            del self.slots[i]
+            self._resector()
+            self.slot_sel = min(i, len(self.slots) - 1) if self.slots else None
+            self._slots_changed()
+
+        def slot_values(self) -> list[dict]:
+            """Each photo's own settings, checked (ValueError names the photo)."""
+            out = []
+            for i, sl in enumerate(self.slots):
+                try:
+                    out.append({k: Param.parse(self.slot_params[k].spec, sl["raw"][k])
+                                for k in PHOTO_KEYS})
+                except ValueError as e:
+                    raise ValueError(f"foto {i + 1} ({sl['path'].name}): {e}") from None
+            return out
+
+        def multi_active(self) -> bool:
+            """Several photos in use (the switch is on and there are >= 2)."""
+            return self.multi.get() and len(self.slots) >= 2
 
         def _cap_options(self, parent) -> None:
             """The two cap checkboxes, always visible under the tabs (the cap
@@ -655,6 +916,8 @@ def run_gui(workdir: Path) -> None:
                         out.append(p.spec.label)
                 except ValueError:
                     out.append(p.spec.label)
+            if self.multi.get():
+                out.append("Più foto")
             return out
 
         def update_adv_note(self) -> None:
@@ -701,6 +964,7 @@ def run_gui(workdir: Path) -> None:
             for i, s in enumerate(specs):
                 p = Param(s, defaults[s.name])
                 store[s.name] = p
+                p.widgets = []
                 lab = ttk.Label(box, text=s.label)
                 lab.grid(row=i, column=0, sticky="w", pady=1)
                 if s.kind == "bool":
@@ -713,8 +977,11 @@ def run_gui(workdir: Path) -> None:
                     w = ttk.Spinbox(box, textvariable=p.var, from_=lo, to=hi, increment=step,
                                     width=8)
                 w.grid(row=i, column=1, sticky="w", padx=4)
+                p.widgets.append(w)
                 if s.slider:
-                    self._slider(box, p).grid(row=i, column=2, sticky="ew")
+                    sc = self._slider(box, p)
+                    sc.grid(row=i, column=2, sticky="ew")
+                    p.widgets.append(sc)
                 for widget in (lab, w):
                     widget.bind("<Enter>", lambda e, s=s: self.hint.set(f"{s.label}: {s.hint}"))
                 p.var.trace_add("write", lambda *a: (self.schedule_preview(),
@@ -753,6 +1020,9 @@ def run_gui(workdir: Path) -> None:
         def refresh_photos(self) -> None:
             photos = list_photos(self.photos_dir)
             self.photo_box["values"] = [p.name for p in photos]
+            self.add_box["values"] = [p.name for p in photos]
+            if photos and not self.add_var.get():
+                self.add_var.set(photos[0].name)
             if not self.photo_var.get() and photos:
                 self.photo_var.set(photos[0].name)
                 self.on_photo()
@@ -787,12 +1057,18 @@ def run_gui(workdir: Path) -> None:
             p = self.photo_path()
             if p is None:
                 return None
+            b = self._load(p)
+            self.photo_info.set(f"{p.name}: {self._photo_px[p][0]} × {self._photo_px[p][1]} px")
+            return b
+
+        def _load(self, p: Path) -> np.ndarray:
+            """Photo brightness, shrunk for the preview (cached)."""
             if p not in self._photo_cache:
                 if not p.is_file():
                     raise ValueError(f"foto non trovata: {p}")
                 full = load_grayscale(p)
                 self._photo_cache[p] = shrink(full)
-                self.photo_info.set(f"{p.name}: {full.shape[1]} × {full.shape[0]} px")
+                self._photo_px[p] = (full.shape[1], full.shape[0])
             return self._photo_cache[p]
 
         # ------------------------------------------------------------ values
@@ -805,30 +1081,46 @@ def run_gui(workdir: Path) -> None:
             return {k: p.get() for k, p in self.cap_params.items()}
 
         def configs(self) -> tuple[SphereConfig, CapConfig | None]:
+            """Shared ball config + cap (several photos: see photo_cfgs)."""
             cap = self.cap_values()
             return SphereConfig(**self.sphere_values()), (CapConfig(**cap) if cap else None)
+
+        def photo_cfgs(self, cfg: SphereConfig) -> list[SphereConfig]:
+            return photo_configs(cfg, self.slot_values())
 
         def reset(self) -> None:
             for p in self.params.values():
                 p.reset()
 
-        def no_crop_width(self) -> None:
+        def no_crop_width(self, slot: bool = False) -> None:
+            """Width that shows the whole photo (main photo, or the selected one
+            of "Più foto")."""
             try:
-                b = self.brightness()
-                cfg = SphereConfig(**{**self.sphere_values(), "lon_span": 1.0})
+                if slot:
+                    if self.slot_sel is None:
+                        return
+                    store, b = self.slot_params, self._load(self.slots[self.slot_sel]["path"])
+                    lat_min, lat_max = store["lat_min"].get(), store["lat_max"].get()
+                    sector = 360.0 / max(1, len(self.slots))
+                    why = f"con {len(self.slots)} foto"
+                else:
+                    store, b = self.params, self.brightness()
+                    cfg = SphereConfig(**{**self.sphere_values(), "lon_span": 1.0})
+                    lat_min, lat_max, sector = cfg.lat_min, cfg.lat_max, cfg.sector
+                    why = f"con {cfg.faces} copie"
             except ValueError as e:
                 self.warn.set(str(e))
                 return
             if b is None:
                 return
             h, w = b.shape
-            span = (cfg.lat_max - cfg.lat_min) * w / h
-            if span > cfg.sector:
-                self.hint.set(f"Senza ritaglio servirebbero {span:.0f}°, ma con "
-                              f"{cfg.faces} copie il massimo è {cfg.sector:g}°: abbassa le "
-                              "copie o l'altezza della foto, o usa Adatta = contain.")
-                span = cfg.sector
-            self.params["lon_span"].var.set(f"{round(span, 1):g}")
+            span = (lat_max - lat_min) * w / h
+            if span > sector:
+                self.hint.set(f"Senza ritaglio servirebbero {span:.0f}°, ma {why} il massimo "
+                              f"è {sector:g}°: abbassa l'altezza della foto o usa Adatta = "
+                              "contain" + (", o meno copie." if not slot else "."))
+                span = sector
+            store["lon_span"].var.set(f"{round(span, 1):g}")
 
         # ------------------------------------------------------------ presets
         def options(self) -> dict:
@@ -920,11 +1212,17 @@ def run_gui(workdir: Path) -> None:
             self._pending = None
             try:
                 cfg, cap = self.configs()
-                b = self.brightness()
-                if b is None:
-                    b = no_photo
+                multi = self.multi_active()
+                if multi:
+                    cfgs = self.photo_cfgs(cfg)
+                    photos = [self._load(sl["path"]) for sl in self.slots]
+                    self._show_slots_info(photos, cfgs)
+                else:
+                    b = self.brightness()
+                    if b is None:
+                        b = no_photo
                 img, info = self.renderer.render(
-                    b, cfg, cap, size=self.size,
+                    photos if multi else b, cfgs if multi else cfg, cap, size=self.size,
                     view_lon=cfg.lon_center + self.view_lon.get(),
                     view_elev=self.view_elev.get(), outline=self.show_outline.get())
             except ValueError as e:
@@ -936,38 +1234,73 @@ def run_gui(workdir: Path) -> None:
             else:
                 self._tkimg.paste(img)  # same Tk image, no re-creation
             eff = info.cfg
-            parts = [f"Foto: {eff.lat_min:.0f}° … {eff.lat_max:.0f}°, larghezza "
-                     f"{eff.lon_span:.0f}° × {eff.faces} copie"]
+            if multi:
+                parts = [f"{len(cfgs)} foto in spicchi da {eff.sector:.0f}°, "
+                         f"{eff.lat_min:.0f}° … {eff.lat_max:.0f}°"]
+            else:
+                parts = [f"Foto: {eff.lat_min:.0f}° … {eff.lat_max:.0f}°, larghezza "
+                         f"{eff.lon_span:.0f}° × {eff.faces} copie"]
             if info.cut_lat is not None:
                 parts.append(f"taglio a {info.cut_lat:.0f}°")
             parts.append(f"~{info.triangles / 1e6:.1f} M triangoli "
                          f"(~{info.triangles * 50 / 1e6:.0f} MB)")
             self.info.set(" · ".join(parts))
-            if b is no_photo:
+            if multi or b is no_photo:
                 self.pan_info.set("")
             else:
                 rx, ry = pan_room(*b.shape, cfg)
                 self.pan_info.set(f"margine ↔ {rx:.0%} · ↕ {ry:.0%}" if max(rx, ry) >= 0.005
                                   else "foto intera: niente da spostare")
-            self.warn.set("\n".join(f"⚠ {w}" for w in info.warnings))
+            warnings = list(info.warnings)
+            if self.multi.get() and not multi:
+                warnings.insert(0, "Più foto: servono almeno 2 foto nell'elenco (per ora "
+                                   "vale la foto scelta in alto).")
+            self.warn.set("\n".join(f"⚠ {w}" for w in warnings))
+
+        def _show_slots_info(self, photos: list, cfgs: list[SphereConfig]) -> None:
+            """Pan margin of the selected photo of "Più foto"."""
+            i = self.slot_sel
+            if i is None:
+                return
+            rx, ry = pan_room(*photos[i].shape, cfgs[i])
+            self.slot_pan_info.set(f"margine ↔ {rx:.0%} · ↕ {ry:.0%}" if max(rx, ry) >= 0.005
+                                   else "foto intera: niente da spostare")
 
         # ------------------------------------------------------------ generate
         def generate(self) -> None:
+            multi = self.multi.get()
             try:
-                self.configs()  # validate
+                cfg, _ = self.configs()  # validate
                 sphere, cap = self.sphere_values(), self.cap_values()
+                per_photo = None
+                if multi:
+                    if len(self.slots) < 2:
+                        raise ValueError("Più foto: servono almeno 2 foto nell'elenco "
+                                         "(o togli «Foto diverse intorno alla palla»).")
+                    self.photo_cfgs(cfg)  # validate
+                    per_photo = self.slot_values()
             except ValueError as e:
                 messagebox.showerror("Parametri non validi", str(e))
                 return
-            photo = self.photo_path()
-            if photo is None or not photo.is_file():
-                messagebox.showerror("Foto", "Scegli una foto.")
-                return
-            name = self.name_var.get().strip() or photo.stem
+            if multi:
+                photo = [sl["path"] for sl in self.slots]
+                missing = [p for p in photo if not p.is_file()]
+                if missing:
+                    messagebox.showerror("Foto", "Foto non trovata: " + str(missing[0]))
+                    return
+                stem = photo[0].stem
+            else:
+                photo = self.photo_path()
+                if photo is None or not photo.is_file():
+                    messagebox.showerror("Foto", "Scegli una foto.")
+                    return
+                stem = photo.stem
+            name = self.name_var.get().strip() or stem
             if "/" in name:
                 messagebox.showerror("Nome file", "Il nome non può contenere «/».")
                 return
-            jobs = build_jobs(photo, name, sphere, cap, self.flip.get(), self.out_dir)
+            jobs = build_jobs(photo, name, sphere, cap, self.flip.get(), self.out_dir,
+                              per_photo)
             exist = [j.output.name for j in jobs if j.output.exists() and j.title != "Coperchio"]
             if exist and not messagebox.askyesno(
                     "Sovrascrivere?", "Esistono già in output/:\n" + "\n".join(exist)

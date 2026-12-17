@@ -8,7 +8,9 @@ the cap, warnings below the ball; tone, mesh and cap settings appear with
 (ball + cap, already upside down for printing) and `output/lid.stl`.
 **Impostazioni → Salva…** stores all the parameters under a name
 (`presets/<name>.toml`); pick it from the list next time to reuse them for
-another ball (the photo is not part of it). Uninstall: `./install.sh --uninstall`.
+another ball (the photo is not part of it). Different photos around the
+same ball: **Avanzate → Più foto** (see "Different photos" below).
+Uninstall: `./install.sh --uninstall`.
 
 The same from the command line:
 
@@ -77,6 +79,30 @@ All default values in one file: [`src/litho_sphere/defaults.toml`](src/litho_sph
 
 The ball has 2 faces of 180° (front and back); the same photo is printed,
 centred, on each. `--faces 1` = single photo, `--faces 3` = three copies, etc.
+
+## Different photos
+
+Give several photos: the ball is split into equal sectors, one per photo, in
+the order given (left to right seen from outside; the first one is centred at
+`--lon-center`). `--faces` is then the number of photos.
+
+```bash
+uv run litho-sphere photos/a.jpg photos/b.jpg photos/c.jpg \
+    --photo-param 2 zoom=1.5 --photo-param 3 lat_max=40 --photo-param 3 invert=true
+```
+
+Every photo can have its own `lat_min`, `lat_max`, `lon_span` (max 360 /
+photos), `fit`, `zoom`, `pan_x`, `pan_y`, `gamma`, `contrast`, `invert`:
+`--photo-param N KEY=VALUE` (N = 1 for the first photo, repeat as needed);
+the normal options are the value for the photos without their own. Not given,
+`lon_span` is capped at the sector (3 photos → 120°). Ball, thickness, mesh
+and `--lon-center` are shared.
+
+In the app: **Avanzate → Più foto**, tick *Foto diverse intorno alla palla*,
+add the photos (each one starts with the settings of *Palla e foto*), pick one
+in the list to adjust its own position, crop and tone; **Su / Giù** change the
+order. The single-photo settings are greyed out meanwhile. Presets don't store
+the photo list.
 
 ## Whole photo, no crop, white around it
 

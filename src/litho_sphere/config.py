@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import re
 import tomllib
-from dataclasses import dataclass, fields
+from collections.abc import Sequence
+from dataclasses import dataclass, fields, replace
 from importlib.resources import files
 from typing import Any, Literal
 
@@ -194,3 +195,35 @@ class SphereConfig:
 _missing = {f.name for f in fields(SphereConfig)} ^ set(_D)
 if _missing:
     raise RuntimeError(f"defaults.toml out of sync with SphereConfig: {sorted(_missing)}")
+
+
+# Several photos around the ball (`photo_configs`): these settings can differ
+# from photo to photo; all the others (ball, mesh, lon_center) are shared.
+PHOTO_KEYS = ("lat_min", "lat_max", "lon_span", "fit", "zoom", "pan_x", "pan_y",
+              "gamma", "contrast", "invert")
+
+
+def photo_configs(cfg: SphereConfig, per_photo: Sequence[dict[str, Any]]) -> list[SphereConfig]:
+    """One config per photo when different photos go around the ball.
+
+    The 360 deg are split into len(per_photo) equal sectors (>= 2), photo i
+    centred at lon_center + i * 360 / n (so left to right seen from outside,
+    like the copies of a single photo). per_photo[i] holds that photo's own
+    values of PHOTO_KEYS; a missing key takes cfg's value (lon_span capped at
+    the sector). `faces` is ignored: it becomes the number of photos.
+    """
+    n = len(per_photo)
+    if n < 2:
+        raise ValueError("several photos: need at least 2")
+    sector = 360.0 / n
+    out = []
+    for i, own in enumerate(per_photo):
+        bad = sorted(set(own) - set(PHOTO_KEYS))
+        if bad:
+            raise ValueError(f"photo {i + 1}: not a per-photo setting: {', '.join(bad)}")
+        values = {"lon_span": min(cfg.lon_span, sector), **own}
+        try:
+            out.append(replace(cfg, **values, faces=n, lon_center=cfg.lon_center + i * sector))
+        except ValueError as e:
+            raise ValueError(f"photo {i + 1}: {e}") from None
+    return out

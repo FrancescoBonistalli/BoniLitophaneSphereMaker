@@ -21,6 +21,16 @@ Output format: binary **STL**.
   on every face (first one at `lon_center`). `lon_span` is the photo width
   per face (≤ sector). No-crop formula:
   `lon_span = (lat_max - lat_min) * width / height` (table in HOW_TO_USE.md).
+- **Several photos** (`litho-sphere a.jpg b.jpg …`, GUI tab "Più foto"):
+  one equal sector per photo, photo i centred at `lon_center + i*360/n`;
+  `config.photo_configs()` gives one SphereConfig per photo (faces = n, own
+  values of `PHOTO_KEYS` = placement + crop + tone; the rest shared; CLI
+  `--photo-param N KEY=VALUE`). `mapping.MultiField` picks field i in sector i
+  (fields built with `wrap=False`: no blending into the photo's own opposite
+  edge); its `cfg` = shared config with the lat band of all photos (mesh
+  layout, cap checks). `mapping.prepare_field()` builds either kind; fields
+  have `sample()` -> (thickness, on-photo mask). Tests: `test_several_photos_*`,
+  `test_cli_several_photos`, `test_preview_several_photos`, `test_multi_photo_tab`.
 - `fit`: crop | stretch | contain. `contain` is resolved in
   `image.contain_config()` once the photo size is known: it returns an
   effective config (smaller lon_span or lat band) — use
@@ -108,7 +118,9 @@ base is dark, orange where the photo is; same warnings as litho-cap
 (`preview.analyse`). Speed (640 px, Tk included): the renderer caches a
 lat/lon texture of the field per parameter set (`_Scene`, ~60 ms) and
 per-pixel lat/azimuth/shading per elevation (`_View`, ~25 ms); turning the
-view is only a longitude shift + lookups (~14 ms, ~70 fps). Keep it that way
+view is only a longitude shift + lookups (~14 ms, ~70 fps). The texture (+ an
+on-photo mask for the outline) covers one period: one face, or 360 deg with
+several photos (~150 ms for 3). Keep it that way
 (no trigonometry / field sampling per rotation frame);
 `test_preview_cache_matches_fresh_render` checks the cache. View sliders
 throttle redraws (`schedule_preview(throttle=True)`), parameters debounce. View sliders (turn -180..180, tilt -60..60; from below the lid is drawn
@@ -118,6 +130,11 @@ resets. Right: photo from `photos/`, parameters (tabs "Tono e mesh" and
 "Tappo luce" hidden unless the "Avanzate" checkbox, `adv_pages`; hidden values
 still apply, "⚙ avanzate modificate" shows when they differ from the defaults;
 the cap on/off + "capovolta" checkboxes are always visible, `_cap_options`;
+"Più foto" tab `_multi_page`: `slots` = [{path, raw field contents, sector}],
+one editor (`slot_params`) loaded with the selected slot, `_resector` gives
+full-width photos the new sector when photos are added/removed, the main
+tab's PHOTO_KEYS/faces/photo widgets are disabled while it is on (not stored
+in presets);
 `Spec` lists in
 ui.py; cap ones from `cap_defaults.toml` sections), Generate = `build_jobs`:
 the CLI commands (litho-sphere, litho-cap, litho-lid) in subprocesses, only

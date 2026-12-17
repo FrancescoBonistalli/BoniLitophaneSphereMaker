@@ -5,7 +5,8 @@ The ball is drawn as seen from outside (orthographic camera at longitude
 `view_lon`, `view_elev` degrees above the equator), lit from inside: the
 brightness of each point follows the wall thickness the real mesh will have
 there (white = thin = bright), using the very same mapping as the mesh
-(`ThicknessField`), so faces, crop, zoom and orientation match the STL.
+(`mapping.prepare_field`), so faces, crop, zoom, orientation and several
+photos match the STL.
 Above the cut the ball is gone and the lid is drawn instead; the band the
 cap's inner base covers is tinted.
 """
@@ -13,15 +14,15 @@ cap's inner base covers is tinted.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 import numpy as np
 from PIL import Image, ImageDraw
 
 from litho_sphere.config import SphereConfig
-from litho_sphere.image import prepare_image
 from litho_sphere.light_cap import CapConfig, CapGeometry
-from litho_sphere.mapping import ThicknessField, relief_layout, smooth_layout
+from litho_sphere.mapping import prepare_field, relief_layout, smooth_layout
 
 PREVIEW_MAX_PX = 700  # the photo is shrunk to this for the preview (speed)
 
@@ -126,9 +127,12 @@ class _Scene:
     scale: float
     cx: float
     cy: float
-    tex: np.ndarray  # light level (uint8) over the photo rectangle, lat x lon
+    tex: np.ndarray  # light level (uint8) over one period of the photo band, lat x lon
+    on_photo: np.ndarray  # same grid, bool: there is photo there
     row_scale: float  # texture rows per degree of latitude
     col_scale: float  # texture columns per degree of longitude
+    lon_start: float  # longitude of texture column 0 (deg)
+    period: float  # longitude covered (deg): one face, or 360 with several photos
     base_level: int  # light level of the plain wall
 
 
@@ -171,40 +175,46 @@ class PreviewRenderer:
         self._lut = _colour_lut()
 
     # ------------------------------------------------------------ caches
-    def _scene_for(self, brightness: np.ndarray, cfg: SphereConfig,
-                   cap: CapConfig | None, size: int) -> _Scene:
-        key = (id(brightness), brightness.shape, cfg, cap, size)
+    def _scene_for(self, brightness, cfg, cap: CapConfig | None, size: int) -> _Scene:
+        multi = not isinstance(cfg, SphereConfig)
+        photos = list(brightness) if multi else [brightness]
+        key = (tuple(id(b) for b in photos), tuple(b.shape for b in photos),
+               tuple(cfg) if multi else cfg, cap, size)
         sc = self._scene
         if sc is not None and sc.key[0] == key[0] and sc.key[1:] == key[1:]:
             return sc
-        prepared, eff = prepare_image(shrink(brightness), cfg)
+        small = [shrink(b) for b in photos]
+        field_, eff = prepare_field(small if multi else small[0], cfg)
+        cfg = cfg[0] if multi else cfg  # ball settings: the same for every photo
         info = analyse(cfg, eff, cap)
         g = cap_geometry(cfg, cap) if cap is not None else None
-        field_ = ThicknessField(prepared, eff)
 
         R = cfg.radius
         top_extra = (cap.cap_height + cap.lid_thickness + 2) if cap else 0.0
         scale = size / (2 * R * 1.06 + top_extra)  # sphere + lid fit: px per mm
         cx, cy = size / 2, size / 2 + top_extra * scale / 2  # sphere centre
 
-        # Texture over the photo rectangle, ~1 sample per screen pixel where
-        # the ball faces the camera (finer than needed everywhere else).
+        # Texture over the photo band for one period of the pattern (one face;
+        # all the way round with several photos), ~1 sample per screen pixel
+        # where the ball faces the camera (finer than needed everywhere else).
         per_deg = max(1.0, R * scale * math.pi / 180)
         lat_span = eff.lat_max - eff.lat_min
+        period = 360.0 if multi else eff.sector
+        lon_start = eff.lon_center - eff.sector / 2
         nr = max(2, math.ceil(lat_span * per_deg) + 1)
-        nc = max(2, math.ceil(eff.lon_span * per_deg) + 1)
+        nc = max(2, math.ceil(period * per_deg) + 1)
         lat = np.linspace(eff.lat_max, eff.lat_min, nr)
-        lon = np.linspace(-eff.lon_span / 2, eff.lon_span / 2, nc)
+        lon = np.linspace(lon_start, lon_start + period, nc)
         theta = np.radians(90.0 - lat)[:, None].repeat(nc, axis=1)
-        phi = (np.radians(lon + eff.lon_center) % (2 * np.pi))[None, :].repeat(nr, axis=0)
+        phi = (np.radians(lon) % (2 * np.pi))[None, :].repeat(nr, axis=0)
         span = cfg.max_thickness - cfg.min_thickness
 
         def level(t):
             return np.rint(np.clip((cfg.max_thickness - t) / span, 0, 1) * 255).astype(np.uint8)
 
-        tex = level(field_(theta, phi))
-        sc = _Scene(key, info, cfg, eff, cap, g, size, scale, cx, cy, tex,
-                    (nr - 1) / lat_span, (nc - 1) / eff.lon_span,
+        t, on_photo = field_.sample(theta, phi)
+        sc = _Scene(key, info, cfg, eff, cap, g, size, scale, cx, cy, level(t), on_photo,
+                    (nr - 1) / lat_span, (nc - 1) / period, lon_start, period,
                     int(level(np.float64(cfg.base_thickness))))
         self._scene, self._view = sc, None
         return sc
@@ -262,8 +272,8 @@ class PreviewRenderer:
     # ------------------------------------------------------------ frame
     def render(
         self,
-        brightness: np.ndarray,
-        cfg: SphereConfig,
+        brightness: np.ndarray | Sequence[np.ndarray],
+        cfg: SphereConfig | Sequence[SphereConfig],
         cap: CapConfig | None = None,
         size: int = 560,
         view_lon: float | None = None,
@@ -273,18 +283,17 @@ class PreviewRenderer:
         """See the module function `render`."""
         sc = self._scene_for(brightness, cfg, cap, size)
         v = self._view_for(sc, float(view_elev))
-        eff = sc.eff
-        a = eff.lon_center if view_lon is None else view_lon
-        sector, half = eff.sector, eff.lon_span / 2
+        a = sc.eff.lon_center if view_lon is None else view_lon
 
         # Camera at longitude a: every azimuth shifts by a (no trigonometry).
-        lon = (v.phi0 + np.float32(a - eff.lon_center + sector / 2)) % np.float32(sector)
-        lon -= np.float32(sector / 2)
-        inside = v.band & (np.abs(lon) <= half)
+        lon = (v.phi0 + np.float32(a - sc.lon_start)) % np.float32(sc.period)
+        band = v.band
+        col = np.clip(np.rint(lon[band] * sc.col_scale), 0, sc.tex.shape[1] - 1).astype(np.intp)
+        row = v.row[band]
         level = np.full(lon.shape, sc.base_level, dtype=np.uint8)
-        col = np.clip(np.rint((lon[inside] + half) * sc.col_scale), 0,
-                      sc.tex.shape[1] - 1).astype(np.intp)
-        level[inside] = sc.tex[v.row[inside], col]
+        level[band] = sc.tex[row, col]
+        inside = np.zeros(lon.shape, dtype=bool)
+        inside[band] = sc.on_photo[row, col]
         rgb = self._lut[v.shade, level]
         lost = v.covered & inside  # photo behind the cap base: orange (a warning)
         if lost.any():
@@ -307,8 +316,8 @@ class PreviewRenderer:
 
 
 def render(
-    brightness: np.ndarray,
-    cfg: SphereConfig,
+    brightness: np.ndarray | Sequence[np.ndarray],
+    cfg: SphereConfig | Sequence[SphereConfig],
     cap: CapConfig | None = None,
     size: int = 560,
     view_lon: float | None = None,
@@ -318,7 +327,8 @@ def render(
     """Preview image (size x size) and info for a photo brightness array.
 
     `brightness` is the raw photo (rows, cols, [0, 1]); zoom, fit and tone
-    are applied here like in the real pipeline. Raises ValueError for an
+    are applied here like in the real pipeline. Several photos: a list of
+    arrays + the list of their configs (config.photo_configs). Raises ValueError for an
     invalid config (as SphereConfig / CapGeometry would). For many frames
     (the GUI) keep a PreviewRenderer: it reuses the work between them.
     """

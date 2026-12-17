@@ -352,3 +352,67 @@ def test_pan_moves_kept_window():
     assert left.mean() < right.mean()
     with pytest.raises(ValueError):
         SphereConfig(pan_x=150)
+
+
+def test_several_photos_one_sector_each():
+    """Different photos around the ball: photo i fills sector i only, with its
+    own settings; the mesh is printable and the top-edge ramp follows each
+    photo's own top edge."""
+    from litho_sphere.config import photo_configs
+    from litho_sphere.mapping import MultiField, prepare_field
+
+    black, white = np.zeros((30, 60), np.float32), np.ones((30, 60), np.float32)
+    cfg = SphereConfig(diameter=60, resolution=1.0, lon_center=30)
+    cfgs = photo_configs(cfg, [{}, {}, {"invert": True, "lat_max": 20}])
+    assert [c.lon_center for c in cfgs] == [30, 150, 270]
+    assert [c.lon_span for c in cfgs] == [120] * 3  # default 180 capped to the sector
+    field, eff = prepare_field([black, white, white], cfgs)
+    assert isinstance(field, MultiField)
+    assert (eff.lat_min, eff.lat_max) == (-45, 45)  # band holding every photo
+
+    eq = np.full(3, np.pi / 2)
+    t, inside = field.sample(eq, np.radians([30, 150, 270]))  # sector centres
+    # black -> max; white -> min; white inverted -> max
+    np.testing.assert_allclose(t, [cfg.max_thickness, cfg.min_thickness, cfg.max_thickness],
+                               atol=1e-3)
+    assert inside.all()
+    # Photo 3 ends at 20 deg: plain wall above it, photo 1 still there.
+    t, inside = field.sample(np.radians([90 - 30] * 2), np.radians([30, 270]))
+    assert list(inside) == [True, False] and t[1] == pytest.approx(cfg.base_thickness)
+    # Sector edges: each photo's own, no wrap into itself (photo 1 is black
+    # up to its right edge at 90 deg, photo 2 white right after it).
+    t = field(np.full(2, np.pi / 2), np.radians([89.5, 90.5]))
+    assert t[0] > t[1] + 1.5
+
+    mesh = build_sphere([black, white, white], cfgs)
+    assert check_mesh(mesh).printable
+
+
+def test_several_photos_rejected():
+    from litho_sphere.config import photo_configs
+
+    with pytest.raises(ValueError, match="at least 2"):
+        photo_configs(SphereConfig(), [{}])
+    with pytest.raises(ValueError, match="photo 2: not a per-photo"):
+        photo_configs(SphereConfig(), [{}, {"diameter": 50}])
+    with pytest.raises(ValueError, match="photo 1: lon_span"):
+        photo_configs(SphereConfig(), [{"lon_span": 150}, {}, {}])
+
+
+def test_cli_several_photos(tmp_path, capsys):
+    from PIL import Image
+
+    from litho_sphere.cli import main
+
+    a, b = tmp_path / "a.png", tmp_path / "b.png"
+    Image.fromarray(np.zeros((40, 60), np.uint8)).save(a)
+    Image.fromarray(np.full((40, 60), 255, np.uint8)).save(b)
+    out = tmp_path / "x.stl"
+    rc = main([str(a), str(b), "--resolution", "2", "-o", str(out),
+               "--photo-param", "2", "invert=true", "--photo-param", "1", "lat-max=30"])
+    text = capsys.readouterr().out
+    assert rc == 0 and out.is_file()
+    assert "1. " in text and "lat -45.0..30.0" in text and "2 sectors of 180 deg" in text
+    for bad in (["--photo-param", "3", "zoom=2"], ["--photo-param", "1", "diameter=50"],
+                ["--photo-param", "1", "invert=maybe"], ["--photo-param", "1", "zoom=x"]):
+        assert main([str(a), str(b), "-o", str(out), *bad]) == 2

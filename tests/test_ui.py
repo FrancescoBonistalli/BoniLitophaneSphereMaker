@@ -228,3 +228,98 @@ def test_window_opens(tmp_path, monkeypatch):
     monkeypatch.setattr(tk.Tk, "mainloop", mainloop_again)
     ui.run_gui(tmp_path)
     assert seen["restart"] == (True, True)
+
+
+def test_multi_photo_tab(tmp_path, monkeypatch):
+    """"Più foto": the list (add / move / remove), each photo's own settings,
+    the greyed single-photo fields, the preview and the Generate commands."""
+    tk = pytest.importorskip("tkinter")
+    from PIL import Image
+
+    from litho_sphere import ui
+
+    photos = tmp_path / "photos"
+    photos.mkdir()
+    for name, grey in (("a.png", 0), ("b.png", 255), ("c.png", 128)):
+        Image.fromarray(np.full((40, 60), grey, np.uint8)).save(photos / name)
+    seen = {}
+
+    def mainloop(self, n=0):
+        app = self.app
+        app.photo_var.set("a.png")
+        app.multi.set(True)
+        app.on_multi()  # starts the list with the chosen photo
+        seen["start"] = [sl["path"].name for sl in app.slots]
+        app.update_preview()
+        seen["one"] = app.warn.get()
+        seen["main_off"] = app.params["zoom"].widgets[0].instate(["disabled"])
+        app.add_var.set("b.png")
+        app.add_chosen()
+        app.add_slot(photos / "c.png")
+        seen["spans"] = [sl["raw"]["lon_span"] for sl in app.slots]  # 180 -> 120 each
+        app.slot_params["invert"].var.set(True)  # photo 3 (selected)
+        app.slot_params["zoom"].var.set("1.5")
+        app.slot_list.selection_clear(0, "end")
+        app.slot_list.selection_set(0)
+        app._on_slot_click()
+        seen["sel0"] = (app.slot_params["zoom"].var.get(), app.slot_params["invert"].var.get())
+        app.move_slot(1)  # a.png second
+        seen["order"] = [sl["path"].name for sl in app.slots]
+        app.update_preview()
+        seen["multi"] = (app.warn.get(), app.info.get(), app._tkimg is not None)
+        seen["note"] = app.advanced_changed()
+        per = app.slot_values()
+        cfg, _ = app.configs()
+        seen["jobs"] = ui.build_jobs([sl["path"] for sl in app.slots], app.name_var.get(),
+                                     app.sphere_values(), None, False, app.out_dir, per)
+        app.remove_slot()  # a.png
+        seen["after"] = ([sl["path"].name for sl in app.slots],
+                         [sl["raw"]["lon_span"] for sl in app.slots])
+        app.multi.set(False)
+        app.on_multi()
+        seen["main_on"] = not app.params["zoom"].widgets[0].instate(["disabled"])
+        self.destroy()
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setattr(tk.Tk, "mainloop", mainloop)
+    try:
+        ui.run_gui(tmp_path)
+    except tk.TclError as e:
+        pytest.skip(f"no usable display: {e}")
+    assert seen["start"] == ["a.png"] and "almeno 2 foto" in seen["one"]
+    assert seen["main_off"] and seen["main_on"]
+    assert seen["spans"] == ["120", "120", "120"]
+    assert seen["sel0"] == ("1", False)
+    assert seen["order"] == ["b.png", "a.png", "c.png"]
+    warn, info, image = seen["multi"]
+    assert image and "almeno" not in warn and info.startswith("3 foto in spicchi da 120°")
+    assert seen["note"] == ["Più foto"]
+    argv = seen["jobs"][0].argv
+    i = argv.index("-o")
+    assert [Path(a).name for a in argv[i - 3:i]] == ["b.png", "a.png", "c.png"]
+    assert argv[i + 1].endswith("b_3foto.stl")  # name from the first photo of the list
+    rest = argv[i + 2:]
+    assert "--lon-span" not in rest and "--faces" not in rest
+    assert " ".join(rest).count("--photo-param") == 3 * 1 + 2  # lon_span x3, zoom+invert on 3
+    assert "3 invert=true" in " ".join(rest) and "3 zoom=1.5" in " ".join(rest)
+    assert seen["after"] == (["b.png", "c.png"], ["180", "180"])
+
+
+def test_preview_several_photos():
+    """Each photo shows in its own sector (first one facing the start view),
+    and the cached renderer agrees with a fresh render."""
+    from litho_sphere.config import photo_configs
+
+    black, white = np.zeros((40, 60), np.float32), np.ones((40, 60), np.float32)
+    cfgs = photo_configs(SphereConfig(lon_center=20), [{}, {"lat_max": 10}])
+    photos = [black, white]
+    centre = lambda img: np.asarray(img).astype(float)[150, 150].sum()  # noqa: E731
+    front, info = render(photos, cfgs, None, size=300, view_elev=0)
+    back, _ = render(photos, cfgs, None, size=300, view_lon=200, view_elev=0)
+    assert centre(front) < centre(back)  # black photo in front, white behind
+    assert info.cfg.lat_max == 45 and info.cfg.faces == 2
+    r = PreviewRenderer()
+    for lon, elev in [(0, 15), (130, 15), (130, -40)]:
+        a, _ = r.render(photos, cfgs, CapConfig(), size=200, view_lon=lon, view_elev=elev)
+        b, _ = render(photos, cfgs, CapConfig(), size=200, view_lon=lon, view_elev=elev)
+        assert np.array_equal(np.asarray(a), np.asarray(b))
