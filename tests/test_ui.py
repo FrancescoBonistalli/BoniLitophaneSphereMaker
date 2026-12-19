@@ -749,6 +749,61 @@ def test_start_cap_model(tmp_path, monkeypatch):
     assert runs[2]["start"][0] == "screw-lid"
 
 
+def test_edge_fade_start_value(tmp_path, monkeypatch):
+    """"Sfumatura bordi": ☆ next to it makes the shown value the one the
+    window opens with (ui.json), also for the photos of "Più foto", for
+    "Valori predefiniti" and for its ↺; Generate passes it only when it
+    differs from the toml default; an invalid saved value = the default."""
+    tk = pytest.importorskip("tkinter")
+
+    from litho_sphere import ui
+
+    runs = []
+
+    def mainloop(self, n=0):
+        app, seen = self.app, {}
+        p = app.params["edge_fade"]
+        seen["start"] = (p.get(), app.fade_star["text"], app.slot_params["edge_fade"].get())
+        if len(runs) == 0:
+            p.var.set("3")
+            seen["changed"] = (app.fade_star["text"], app._reset_text(p))
+            app.set_start_fade()
+            seen["chosen"] = (app.fade_star["text"], app._reset_text(p))
+            jobs = ui.build_jobs(Path("a.png"), "a", app.sphere_values(), None, False,
+                                 tmp_path)
+            seen["argv"] = jobs[0].argv
+        elif len(runs) == 1:
+            p.var.set("1")
+            seen["reset_text"] = app._reset_text(p)
+            app.reset()
+            seen["reset"] = p.get()
+        runs.append(seen)
+        self.destroy()
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setattr(tk.Tk, "mainloop", mainloop)
+    try:
+        ui.run_gui(tmp_path)
+    except tk.TclError as e:
+        pytest.skip(f"no usable display: {e}")
+    first = runs[0]
+    assert first["start"] == (0.0, "★", 0.0)
+    star, text = first["changed"]
+    assert star == "☆" and "valore predefinito" in text
+    assert first["chosen"] == ("★", "")
+    i = first["argv"].index("--edge-fade")
+    assert first["argv"][i + 1] == "3"
+    assert ui.load_ui_setting("edge_fade", None) == 3.0
+    ui.run_gui(tmp_path)
+    second = runs[1]
+    assert second["start"] == (3.0, "★", 3.0)
+    assert "3" in second["reset_text"] and "valore di apertura" in second["reset_text"]
+    assert second["reset"] == 3.0
+    for bad in (-2, "x", True, 99):
+        ui.save_ui_setting("edge_fade", bad)
+        assert ui.load_start_fade() == 0.0
+
+
 def test_cap_readout(tmp_path, monkeypatch):
     """CR123A "Giri filetto": 2..4 by 1/4 turn, with the lid's outside height
     (no hook) shown read-only next to it, following the parameters."""

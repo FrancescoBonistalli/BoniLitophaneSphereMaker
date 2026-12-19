@@ -28,6 +28,7 @@ zoom       = 1.0     # zoom into the photo centre before placing it (1.5 = 150%:
                      #   the borders, keeps the photo's shape and size on the ball)
 pan_x      = 0.0     # move the photo inside its area when zoom/crop leave a margin (%, -100..100, + = right)
 pan_y      = 0.0     # same, vertically (%, -100..100, + = up)
+edge_fade  = 0.0     # white vignette: the photo fades to white over this width inside its 4 edges (mm, 0 = off)
 
 [tone]
 gamma    = 1.0     # < 1 brightens, > 1 darkens the photo

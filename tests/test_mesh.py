@@ -104,6 +104,55 @@ def test_top_edge_ramp_only_where_needed():
     assert report.printable
 
 
+def test_edge_fade_white_vignette():
+    """edge_fade: inside the photo's 4 edges the wall fades smoothly to white
+    (min_thickness) over edge_fade mm measured on the ball; deeper in, and
+    with 0, the photo is untouched; sides meeting the next copy don't fade;
+    per photo with several photos; the mesh stays printable."""
+    from litho_sphere.sphere.config import photo_configs
+    from litho_sphere.sphere.mapping import ThicknessField, prepare_field
+
+    black = np.zeros((40, 80), dtype=np.float32)
+    cfg = SphereConfig(lon_span=120, lat_max=30, lat_min=-30, edge_fade=4,
+                       top_edge_angle=0, resolution=0.5)
+    f = ThicknessField(black, cfg)
+    r = cfg.radius
+    lo, hi = cfg.min_thickness, cfg.max_thickness
+
+    def at(lat, lon):
+        return f(np.radians(90 - np.asarray(lat, float)), np.radians(np.asarray(lon, float)))
+
+    deg = np.degrees(4 / r)  # edge_fade in degrees at the equator
+    np.testing.assert_allclose(at([0, 0], [60 - 1e-9, -60 + 1e-9]), lo, atol=1e-5)  # sides
+    np.testing.assert_allclose(at([30 - 1e-9, -30 + 1e-9], [0, 0]), lo, atol=1e-5)  # top, bottom
+    np.testing.assert_allclose(at([0, 0, 20], [60 - deg, 0, 0]), hi, atol=1e-6)
+    mid = at([0], [60 - deg / 2])[0]
+    assert mid == pytest.approx((lo + hi) / 2, abs=1e-6)  # smoothstep half way
+    ramp = at(np.zeros(20), 60 - np.linspace(0, deg, 20))
+    assert (np.diff(ramp) >= -1e-9).all()  # rises without steps
+    # Measured on the ball: at lat 20 the sides are cos(20) closer in degrees.
+    side = np.degrees(4 / (r * np.cos(np.radians(20))))
+    assert at([20], [60 - side])[0] == pytest.approx(hi, abs=1e-3)
+    # Off: same as before; the photo filling its face: no fade on the sides.
+    plain = ThicknessField(black, SphereConfig(lon_span=120, lat_max=30, lat_min=-30))
+    assert plain(np.radians([90]), np.radians([60]))[0] == pytest.approx(hi)
+    full = ThicknessField(black, SphereConfig(lon_span=180, edge_fade=4))
+    assert full(np.radians([90, 90]), np.radians([90, 89]))[0] == pytest.approx(hi)
+    with pytest.raises(ValueError):
+        SphereConfig(edge_fade=-1)
+
+    # Several photos: each its own; the decoration between them never fades.
+    cfgs = photo_configs(SphereConfig(diameter=60, resolution=1.0, lat_max=30),
+                         [{"edge_fade": 3, "lon_span": 150}, {"lon_span": 150}])
+    field, _ = prepare_field([black, black], cfgs)
+    t = field(np.full(2, np.pi / 2), np.radians([74.99, 254.99]))  # right edges
+    assert t[0] == pytest.approx(lo, abs=1e-3) and t[1] == pytest.approx(hi)
+    deco, _ = prepare_field([black, black], cfgs, np.zeros((20, 20), np.float32))
+    t, inside = deco.sample(np.full(2, np.pi / 2), np.radians([77, 90]))
+    assert inside.all() and t[0] == pytest.approx(t[1])  # deco background flat
+    assert check_mesh(build_sphere([black, black], cfgs)).printable
+
+
 def test_invalid_config_rejected():
     with pytest.raises(ValueError):
         SphereConfig(min_thickness=3, max_thickness=1)
@@ -463,7 +512,8 @@ def test_cli_several_photos(tmp_path, capsys):
     Image.fromarray(np.full((40, 60), 255, np.uint8)).save(b)
     out = tmp_path / "x.stl"
     rc = main([str(a), str(b), "--resolution", "2", "-o", str(out),
-               "--photo-param", "2", "invert=true", "--photo-param", "1", "lat-max=30"])
+               "--photo-param", "2", "invert=true", "--photo-param", "1", "lat-max=30",
+               "--edge-fade", "2", "--photo-param", "2", "edge_fade=0"])
     text = capsys.readouterr().out
     assert rc == 0 and out.is_file()
     assert "1. " in text and "lat -45.0..30.0" in text and "2 sectors of 180 deg" in text

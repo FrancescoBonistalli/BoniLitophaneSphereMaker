@@ -19,6 +19,10 @@ sector each, every photo with its own position / crop / tone settings
 snowflake) between the photos, scaled to the room they leave free, with its
 own size and tone (SphereConfig deco_*); Generate passes `--decoration FILE`.
 
+"Sfumatura bordi" (edge_fade, per photo): white vignette inside the photo's
+edges; "☆" next to it makes the shown value the one the window opens with
+(ui.json `edge_fade`, `load_start_fade`).
+
 `litho-ui --install-desktop` / `--uninstall-desktop`: applications-menu
 entry (desktop.py). Labels are in Italian (the user's language).
 """
@@ -101,6 +105,13 @@ SPHERE_SECTIONS: list[tuple[str, list[Spec]]] = [
              "Senza margine orizzontale non fa niente.", rng=(-100, 100, 1), slider=True),
         Spec("pan_y", "Sposta ↓ ↑ (%)", "Come sopra, in verticale: + = in alto.",
              rng=(-100, 100, 1), slider=True),
+        Spec("edge_fade", "Sfumatura bordi (mm)", "Vignetta bianca: per questa larghezza, "
+             "dentro i 4 bordi, la foto sfuma verso il bianco (parete sottile), così non "
+             "finisce con un taglio netto. 0 = spenta. I lati che toccano la copia "
+             "successiva (foto larga quanto tutta la copia) restano uniti, senza "
+             "sfumatura. Nella scheda «Palla e foto», ☆ accanto al campo = apri sempre il "
+             "programma con il valore mostrato (★ = è già quello di apertura).",
+             rng=(0, 20, 0.5)),
     ]),
     ("Palla", [
         Spec("diameter", "Diametro (mm)", "Diametro esterno della palla liscia.",
@@ -667,6 +678,7 @@ def run_gui(workdir: Path) -> None:
             self._main_photo_widgets += [w for k in (*PHOTO_KEYS, "faces")
                                          for w in self.params[k].widgets]
             self._multi_page(nb, raw)
+            self._fade_star()
             page = ScrollFrame(nb)
             nb.add(page, text="Tappo luce")
             self.adv_pages.append(page)
@@ -1330,6 +1342,57 @@ def run_gui(workdir: Path) -> None:
             self._refresh_resets()
             self.update_adv_note()
 
+        def _fade_star(self) -> None:
+            """"☆" after the main "Sfumatura bordi" field: its value at startup
+            (ui.json) is the default of that field, of the photos' one and of
+            "Valori predefiniti" / "↺"."""
+            p = self.params["edge_fade"]
+            self.start_fade = load_start_fade()
+            for store in (self.params, self.slot_params):
+                store["edge_fade"].default = self.start_fade
+                store["edge_fade"].reset()
+            w = p.widgets[0]
+            star = ttk.Label(w.master, width=2, anchor="center", foreground="#c79100",
+                             cursor="hand2")
+            star.grid(row=w.grid_info()["row"], column=3, sticky="w")
+            star.bind("<Button-1>", lambda e: self.set_start_fade(), add="+")
+            self._tooltip(star, lambda: (
+                "Il programma si apre con questa sfumatura" if self._fade_is_start()
+                else "Apri sempre il programma con questa sfumatura"))
+            self.fade_star = star
+            self._main_photo_widgets.append(star)
+            p.var.trace_add("write", lambda *a: self._show_fade_star())
+            self._show_fade_star()
+
+        def _fade_is_start(self) -> bool:
+            return self._same(self.params["edge_fade"], self.start_fade)
+
+        def _show_fade_star(self) -> None:
+            self.fade_star.configure(text="★" if self._fade_is_start() else "☆")
+
+        def set_start_fade(self) -> None:
+            """The shown "Sfumatura bordi" becomes the value at startup."""
+            if "disabled" in self.fade_star.state():  # "Più foto" on
+                return
+            try:
+                v = float(self.params["edge_fade"].get())
+                SphereConfig(edge_fade=v)  # checked
+            except ValueError as e:
+                self.warn.set(str(e))
+                return
+            self.start_fade = v
+            save_ui_setting("edge_fade", v)
+            for store in (self.params, self.slot_params):
+                store["edge_fade"].default = v
+            self._show_fade_star()
+            self._refresh_resets()
+
+        def _default_src(self, p: Param) -> str:
+            """Where a field's default comes from (for its "↺")."""
+            if p.spec.name == "edge_fade" and self.start_fade != load_defaults()["edge_fade"]:
+                return "valore di apertura"
+            return "valore predefinito"
+
         def _show_star(self) -> None:
             self.star.configure(text="★" if self.cap_model().key == self.start_model else "☆")
 
@@ -1739,7 +1802,7 @@ def run_gui(workdir: Path) -> None:
             ap = self.active_preset
             if ap:
                 return ap["sphere"].get(p.spec.name, p.default), self._preset_src()
-            return p.default, "valore predefinito"
+            return p.default, self._default_src(p)
 
         def _cap_ref(self, key: str, p: Param) -> tuple:
             """Reference of a cap model's parameter: the active preset's if it
@@ -1766,7 +1829,7 @@ def run_gui(workdir: Path) -> None:
                     v = now
             if saved is not None:
                 return v, f"come salvato per questa foto in «{mp['name']}»"
-            return v, "valore predefinito" + (
+            return v, self._default_src(p) + (
                 f" (questa foto non fa parte di «{mp['name']}»)" if mp else "")
 
         @staticmethod
@@ -2422,6 +2485,15 @@ def load_start_model() -> str:
     unknown one, e.g. a model removed since, = the default)."""
     key = load_ui_setting("cap_model", DEFAULT_CAP_MODEL)
     return key if isinstance(key, str) and key in CAP_MODELS else DEFAULT_CAP_MODEL
+
+
+def load_start_fade() -> float:
+    """"Sfumatura bordi" at startup (☆ next to it; none / invalid = the default)."""
+    default = load_defaults()["edge_fade"]
+    v = load_ui_setting("edge_fade", default)
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= 50:
+        return default
+    return float(v)
 
 
 def load_ui_scale() -> float:

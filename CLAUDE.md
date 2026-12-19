@@ -71,6 +71,15 @@ Output format: binary **STL**.
 - `zoom` + `fit=crop` + `pan_x`/`pan_y` are one crop: `image.crop_window()`
   (pan = % of the margin left over, + = photo moves right / up on the ball;
   `pan_room()` = that margin, shown next to the GUI arrow buttons).
+- `edge_fade` (mm, 0 = off; PHOTO_KEYS): white vignette —
+  `ThicknessField._fade` = smoothstep of the distance on the ball to the
+  nearest of the 4 edges (sides skipped when `wrap`), the photo's thickness
+  blended towards `min_thickness` before the top-edge ramp; decoration rooms
+  get edge_fade = 0. GUI "Sfumatura bordi": "☆" (`_fade_star`,
+  `set_start_fade`, ui.json `edge_fade`, `load_start_fade`) = value at
+  startup, used as the field's default (main + slot editor, "Valori
+  predefiniti", "↺" "valore di apertura", missing preset key). Tests:
+  `test_edge_fade_white_vignette`, `test_edge_fade_start_value`.
 - Tone (`image.adjust_tone`): contrast, gamma, invert, then `shadows`
   (`adjust_shadows`: -100..100, > 0 lightens / < 0 darkens only tones darker
   than |shadows| %; last, so > 0 limits how dark the ball gets). Per pixel on purpose: the shrunk preview matches
@@ -141,7 +150,6 @@ Output format: binary **STL**.
   round trip, ~10 s of the ~20 s), lead-in chamfer on the thread. Background:
   `docs/light-fitting.md`. The lid hole + light cord are the hanger for now.
 - Optional cos(latitude) compensation for the equirectangular stretch near poles.
-- Smooth blend between image area and base thickness.
 - Optional non-linear brightness -> thickness curve (light transmission is
   roughly exponential in thickness, not linear).
 - **GUI**: done for Linux (see "GUI" below). Possible follow-ups: a 3D

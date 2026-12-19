@@ -242,13 +242,29 @@ class ThicknessField:
             img[y1, x0] * (1 - fx) + img[y1, x1] * fx
         ) * fy
         # TODO: optional cos(lat) compensation for the equirectangular stretch
-        # towards the poles; smooth blend between image area and base.
-        t = np.where(inside, brightness_to_thickness(b, cfg), cfg.base_thickness)
+        # towards the poles.
+        t = brightness_to_thickness(b, cfg)
+        if cfg.edge_fade > 0:  # white vignette: fade to white near the edges
+            t = cfg.min_thickness + self._fade(lat, lon) * (t - cfg.min_thickness)
+        t = np.where(inside, t, cfg.base_thickness)
         k = top_edge_slope(cfg)
         if k is not None:  # ramp up from the top edge instead of a step
             d = cfg.radius * np.radians(np.maximum(cfg.lat_max - lat, 0.0))
             t = np.minimum(t, cfg.base_thickness + k * d)
         return t, inside
+
+    def _fade(self, lat: np.ndarray, lon: np.ndarray) -> np.ndarray:
+        """Vignette weight: 0 on the photo's edges, rising smoothly (smoothstep,
+        no crease) to 1 at `edge_fade` mm inside them, measured on the ball.
+        Sides that meet the next copy (wrap) have no edge there."""
+        cfg = self.cfg
+        d = np.minimum(cfg.lat_max - lat, lat - cfg.lat_min)
+        d = cfg.radius * np.radians(d)
+        if not self.wrap:
+            side = np.radians(cfg.lon_span / 2.0 - np.abs(lon)) * np.cos(np.radians(lat))
+            d = np.minimum(d, cfg.radius * side)
+        s = np.clip(d / cfg.edge_fade, 0.0, 1.0)
+        return s * s * (3.0 - 2.0 * s)
 
 
 class MultiField:
@@ -327,7 +343,7 @@ class DecoratedField:
             # copies); several photos: each room on its own (faces = 1).
             c = replace(self.cfg, faces=1 if multi else self.cfg.faces, lon_center=lon_c,
                         lon_span=width, lat_min=lat_min, lat_max=lat_max, fit="stretch",
-                        zoom=1.0, pan_x=0.0, pan_y=0.0)
+                        zoom=1.0, pan_x=0.0, pan_y=0.0, edge_fade=0.0)
             canvas = decoration_canvas(decoration, width, lat_min, lat_max, self.cfg)
             self.fields.append(ThicknessField(canvas, c, wrap=False))
 

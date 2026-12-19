@@ -80,6 +80,9 @@ def build_parser() -> argparse.ArgumentParser:
                         "%% of the margin, -100..100, + = right")
     g.add_argument("--pan-y", type=float, default=d.pan_y,
                    help="same, vertically (+ = up)")
+    g.add_argument("--edge-fade", type=float, default=d.edge_fade,
+                   help="white vignette: the photo fades to white over this width "
+                        "inside its edges (mm, 0 = off)")
 
     g = p.add_argument_group("tone")
     g.add_argument("--gamma", type=float, default=d.gamma)
@@ -132,6 +135,7 @@ def main(argv: list[str] | None = None) -> int:
             zoom=args.zoom,
             pan_x=args.pan_x,
             pan_y=args.pan_y,
+            edge_fade=args.edge_fade,
             gamma=args.gamma,
             contrast=args.contrast,
             shadows=args.shadows,

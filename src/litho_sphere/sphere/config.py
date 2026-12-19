@@ -122,6 +122,12 @@ class SphereConfig:
     """Like pan_x, vertically: +100 = photo moved fully up (its bottom edge is
     kept), -100 = fully down."""
 
+    edge_fade: float = _D["edge_fade"]
+    """White vignette (mm, 0 = off): over this width inside the photo's four
+    edges the wall fades to min_thickness (white), so the photo has no hard
+    cut. Sides that meet the next copy of the photo (it fills its face) are
+    left alone. See `ThicknessField.sample`."""
+
     # --- Image tone ----------------------------------------------------------
     gamma: float = _D["gamma"]
     """Gamma applied to brightness before mapping to thickness."""
@@ -215,6 +221,8 @@ class SphereConfig:
             raise ValueError("zoom must be >= 1 (1 = no zoom, 1.5 = 150%)")
         if not (-100.0 <= self.pan_x <= 100.0 and -100.0 <= self.pan_y <= 100.0):
             raise ValueError("pan_x and pan_y must be in [-100, 100]")
+        if not 0.0 <= self.edge_fade <= 50.0:
+            raise ValueError("edge_fade must be in [0, 50] mm")
         if not 0.0 <= self.top_edge_angle <= 80.0:
             raise ValueError("top_edge_angle must be in [0, 80]")
         if self.gamma <= 0 or self.contrast <= 0:
@@ -244,7 +252,7 @@ if _missing:
 # Several photos around the ball (`photo_configs`): these settings can differ
 # from photo to photo; all the others (ball, mesh, lon_center) are shared.
 PHOTO_KEYS = ("lat_min", "lat_max", "lon_span", "fit", "zoom", "pan_x", "pan_y",
-              "gamma", "contrast", "shadows", "invert")
+              "edge_fade", "gamma", "contrast", "shadows", "invert")
 
 
 def photo_configs(cfg: SphereConfig, per_photo: Sequence[dict[str, Any]]) -> list[SphereConfig]:
