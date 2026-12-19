@@ -159,8 +159,9 @@ still apply, "⚙ avanzate modificate" shows when they differ from the defaults;
 the cap on/off + "capovolta" + "Solo tappo" checkboxes are always visible,
 `_cap_options`; "Solo tappo" (`lid_only`, not saved in presets) greys out the
 other two and Generate runs only `lid_job` (`generate_lid`, no photo needed)
-— `test_lid_only`; "Solo alloggio luce" (`housing_only`, second row
-`housing_row` shown only with "Avanzate", cleared when it is turned off)
+— `test_lid_only`; "Solo alloggio luce" (`housing_only`, block
+`housing_block` shown only with "Avanzate", cleared when it is turned off;
+the four checkbox blocks wrap to the panel width, `reflow_cap_options`)
 greys out the other three ("Solo tappo" greys it out too) and Generate runs
 only `housing_job` (`generate_housing`: litho-housing for the ball's
 diameter + base_thickness) — `test_housing_only`, `test_housing_job`;

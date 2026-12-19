@@ -22,7 +22,7 @@ tabs get the room) or expand it again; the choice is remembered.
 **Solo tappo** (in *Tappo luce*): **Genera** makes only the lid of the chosen
 model (`output/lid.stl`, or `<name>_lid…` with non-default measurements), no
 ball and no photo needed; the other two boxes are greyed out meanwhile.
-**Solo alloggio luce** (under it, only with *Avanzate*): **Genera** makes only
+**Solo alloggio luce** (next to them or on the row below, depending on the window width; only with *Avanzate*): **Genera** makes only
 the light housing of the chosen model, without the ball — threaded disc,
 inner base and light housing / battery tube, for the current ball diameter
 and wall, upside down like the ball (`output/housing….stl`) — a small print

@@ -1359,21 +1359,27 @@ def run_gui(workdir: Path) -> None:
                                 "la palla. Serve per provare lucina e coperchio con una "
                                 "stampa piccola; la foto non serve. Le altre caselle "
                                 "intanto non contano. Solo con «Avanzate»."}
-            row = ttk.Frame(box)
-            row.pack(fill="x")
-            # Second row, shown only with "Avanzate" (show_advanced).
-            self.housing_row = ttk.Frame(box)
-            self.cap_check = ttk.Checkbutton(row, text="Aggiungi il tappo (+ coperchio)",
-                                             variable=self.use_cap)
-            self.flip_check = ttk.Checkbutton(row, text="Capovolta, pronta da stampare",
-                                              variable=self.flip)
-            self.lid_check = ttk.Checkbutton(row, text="Solo tappo", variable=self.lid_only)
-            self.housing_check = ttk.Checkbutton(self.housing_row, text="Solo alloggio luce",
-                                                 variable=self.housing_only)
-            for w, key in ((self.cap_check, "cap"), (self.flip_check, "flip"),
-                           (self.lid_check, "lid"), (self.housing_check, "housing")):
-                w.pack(side="left")
-                self._info(w.master, hints[key]).pack(side="left", padx=(0, 16))
+            # Each checkbox + its "ⓘ" is one block; the blocks fill rows as wide
+            # as the panel and wrap to the next row (reflow_cap_options).
+            flow = ttk.Frame(box)
+            flow.pack(fill="x")
+            self.cap_flow_rows = [ttk.Frame(flow) for _ in hints]
+            blocks = {}
+            for key, text, var in (("cap", "Aggiungi il tappo (+ coperchio)", self.use_cap),
+                                   ("flip", "Capovolta, pronta da stampare", self.flip),
+                                   ("lid", "Solo tappo", self.lid_only),
+                                   ("housing", "Solo alloggio luce", self.housing_only)):
+                block = blocks[key] = ttk.Frame(flow)
+                check = ttk.Checkbutton(block, text=text, variable=var)
+                check.pack(side="left")
+                self._info(block, hints[key]).pack(side="left", padx=(0, 16))
+                setattr(self, f"{key}_check", check)
+            self.cap_blocks = list(blocks.values())
+            # Shown only with "Avanzate" (show_advanced).
+            self.housing_block = blocks["housing"]
+            self.cap_flow = flow
+            self._cap_layout = None
+            flow.bind("<Configure>", lambda _e: self.reflow_cap_options())
 
             def cap_toggled(*_a) -> None:  # also when a preset sets it
                 lid, housing = self.lid_only.get(), self.housing_only.get()
@@ -1387,6 +1393,39 @@ def run_gui(workdir: Path) -> None:
 
             for var in (self.use_cap, self.lid_only, self.housing_only):
                 var.trace_add("write", cap_toggled)
+
+        def reflow_cap_options(self, width: int | None = None) -> None:
+            """Lay the cap checkbox blocks out in rows: as many per row as fit
+            in the panel's width (`width`, default the current one), in order;
+            "Solo alloggio luce" only with "Avanzate". Before the window is
+            shown (width unknown) the first three share a row."""
+            shown = [b for b in self.cap_blocks
+                     if b is not self.housing_block or self.advanced.get()]
+            if width is None:
+                width = self.cap_flow.winfo_width()
+            if width <= 1:
+                width = sum(b.winfo_reqwidth() for b in self.cap_blocks[:3])
+            rows, used = [[]], 0
+            for b in shown:
+                w = b.winfo_reqwidth()
+                if rows[-1] and used + w > width:
+                    rows.append([])
+                    used = 0
+                rows[-1].append(b)
+                used += w
+            layout = [tuple(r) for r in rows]
+            if layout == self._cap_layout:
+                return  # nothing moves: no repacking at every resize
+            self._cap_layout = layout
+            for b in self.cap_blocks:
+                b.pack_forget()
+            for i, frame in enumerate(self.cap_flow_rows):
+                frame.pack_forget()
+                if i < len(rows):
+                    frame.pack(fill="x", pady=(2 if i else 0, 0))
+                    for b in rows[i]:
+                        b.pack(in_=frame, side="left")
+                        b.lift(frame)  # created after the rows, but keep it sure
 
         def _panel(self, parent, key: str, title: str, padding=0) -> ttk.Frame:
             """Section under the tabs with a title row: "–" reduces it to that
@@ -1445,11 +1484,9 @@ def run_gui(workdir: Path) -> None:
                     self.notebook.add(page)  # back in its original place
                 else:
                     self.notebook.hide(page)
-            if self.advanced.get():  # "Solo alloggio luce": advanced only
-                self.housing_row.pack(fill="x", pady=(2, 0))
-            else:
-                self.housing_row.pack_forget()
+            if not self.advanced.get():  # "Solo alloggio luce": advanced only
                 self.housing_only.set(False)
+            self.reflow_cap_options()
             self.update_adv_note()
             if save:
                 try:

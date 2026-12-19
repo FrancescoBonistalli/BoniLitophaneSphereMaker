@@ -523,10 +523,20 @@ def test_housing_only(tmp_path, monkeypatch, ring_model):
         app = self.app
         app._worker = lambda jobs, drop: ran.append(([j.title for j in jobs],
                                                      [j.output.name for j in jobs], drop))
-        seen["hidden"] = app.housing_row.winfo_manager()
+        seen["hidden"] = app.housing_block.winfo_manager()
         app.advanced.set(True)
         app.show_advanced(save=False)
-        seen["shown"] = app.housing_row.winfo_manager()
+        seen["shown"] = app.housing_block.winfo_manager()
+        # The blocks wrap to the panel's width: all on one row when wide,
+        # one per row when narrow.
+        self.update()  # sizes computed
+        full = sum(b.winfo_reqwidth() for b in app.cap_blocks)
+        for width in (full, full - 1, 2):
+            app.reflow_cap_options(width)
+            seen.setdefault("rows", []).append(
+                [len({str(b.pack_info()["in"]) for b in app.cap_blocks})])
+        app._cap_layout = None
+        app.reflow_cap_options()
         seen["off"] = states(app)
         app.housing_only.set(True)
         seen["on"] = states(app)
@@ -544,7 +554,7 @@ def test_housing_only(tmp_path, monkeypatch, ring_model):
         app.housing_only.set(True)
         app.advanced.set(False)
         app.show_advanced(save=False)
-        seen["off_again"] = (app.housing_row.winfo_manager(), app.housing_only.get())
+        seen["off_again"] = (app.housing_block.winfo_manager(), app.housing_only.get())
         self.destroy()
 
     monkeypatch.setattr(messagebox, "showerror", lambda *a: errors.append(a))
@@ -555,6 +565,7 @@ def test_housing_only(tmp_path, monkeypatch, ring_model):
     except tk.TclError as e:
         pytest.skip(f"no usable display: {e}")
     assert seen["hidden"] == "" and seen["shown"] == "pack"
+    assert seen["rows"] == [[1], [2], [4]]
     assert seen["off"] == ("normal", "normal", "normal", "normal")
     assert seen["on"] == ("disabled", "disabled", "disabled", "normal")
     assert seen["lid"] == ("disabled", "disabled", "normal", "disabled")
