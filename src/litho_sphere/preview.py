@@ -19,11 +19,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFilter
 
 from litho_sphere.cap_models import CapPreview, model_of
 from litho_sphere.config import SphereConfig
-from litho_sphere.light_cap import CapConfig
 from litho_sphere.mapping import prepare_field, relief_layout, smooth_layout
 
 PREVIEW_MAX_PX = 700  # the photo is shrunk to this for the preview (speed)
@@ -327,14 +326,44 @@ def render(
 
 
 def icon(size: int = 256) -> Image.Image:
-    """App icon: a lit ball with a photo-like band and the cap (RGBA)."""
-    h, w = 60, 240
-    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-    pattern = 0.5 + 0.5 * np.sin(xx / 9) * np.cos(yy / 7)  # stand-in for a photo
-    cfg = SphereConfig(resolution=2.0, lat_min=-35, lat_max=35, fit="stretch")
-    img, _ = render(pattern, cfg, CapConfig(), size=size, view_elev=20, outline=False)
-    rgba = img.convert("RGBA")
-    arr = np.asarray(rgba).copy()
-    bg = np.all(arr[..., :3] == BACKGROUND, axis=-1)
-    arr[bg, 3] = 0
-    return Image.fromarray(arr, "RGBA")
+    """App icon (RGBA): flat ball lit from inside, a sun-and-hills "photo"
+    (darker = thicker wall), cap and hanger loop. Drawn 4x larger, then shrunk
+    (anti-aliasing)."""
+    n = size * 4
+
+    def px(v: float) -> float:  # fraction of the icon -> pixels
+        return v * n
+
+    cx, cy, r = 0.5, 0.565, 0.37
+    yy, xx = (np.mgrid[0:n, 0:n].astype(np.float32) + 0.5) / n
+    # warm glow, brightest where the light sits (a little above the centre)
+    t = np.clip(np.hypot(xx - 0.46, yy - 0.49) / (r * 1.25), 0, 1)[..., None] ** 1.4
+    inner = np.array([255, 226, 160], np.float32)
+    outer = np.array([239, 128, 52], np.float32)
+    ball = Image.fromarray((inner + (outer - inner) * t).astype(np.uint8)).convert("RGBA")
+    art = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    a = ImageDraw.Draw(art)
+    a.ellipse([px(0.57), px(0.42), px(0.69), px(0.54)], fill=(255, 246, 222, 230))
+    a.polygon([(px(0.06), px(0.98)), (px(0.38), px(0.58)), (px(0.62), px(0.86)),
+               (px(0.62), px(0.98))], fill=(196, 92, 40, 200))
+    a.polygon([(px(0.40), px(0.98)), (px(0.68), px(0.66)), (px(0.98), px(0.98))],
+              fill=(214, 108, 46, 190))
+    ball.alpha_composite(art)
+
+    def disc(radius: float, value: int) -> Image.Image:
+        m = Image.new("L", (n, n), 0)
+        ImageDraw.Draw(m).ellipse([px(cx - radius), px(cy - radius),
+                                   px(cx + radius), px(cy + radius)], fill=value)
+        return m
+
+    out = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    out.paste((255, 170, 80, 255), (0, 0),
+              disc(r + 0.035, 90).filter(ImageFilter.GaussianBlur(px(0.03))))  # halo
+    out.paste(ball, (0, 0), disc(r, 255))
+    d = ImageDraw.Draw(out)
+    slate = (92, 101, 122, 255)
+    d.ellipse([px(0.447), px(0.07), px(0.553), px(0.176)], outline=slate,
+              width=round(px(0.028)))
+    d.rounded_rectangle([px(0.39), px(0.162), px(0.61), px(0.235)], radius=px(0.022),
+                        fill=slate)
+    return out.resize((size, size), Image.Resampling.LANCZOS)
