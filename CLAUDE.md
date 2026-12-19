@@ -101,6 +101,9 @@ Output format: binary **STL**.
   `SphereConfig` as `= _D["name"]` (with docstring + validation), option in
   `sphere/cli.py`. Import fails if the toml and the dataclass get out of sync.
 - Don't commit photos, STLs or presets.
+- Commits: only when the user asks; one commit per request. Title = short
+  English imperative, like the existing log ("Add option to generate only the
+  lid"), no body needed, **no Co-Authored-By / Claude attribution line**.
 - Folders: `photos/` = input photos, `output/` = production (balls, caps,
   lid), `output/test/` = test/prototype outputs, `presets/` = GUI named
   settings (small TOML). Their content is gitignored; each holds a tracked
