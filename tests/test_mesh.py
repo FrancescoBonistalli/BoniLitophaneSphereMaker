@@ -108,7 +108,7 @@ def test_edge_fade_white_vignette():
     """edge_fade: inside the photo's 4 edges the wall fades smoothly to white
     (min_thickness) over edge_fade mm measured on the ball; deeper in, and
     with 0, the photo is untouched; sides meeting the next copy don't fade;
-    per photo with several photos; the mesh stays printable."""
+    edge_fade_tone = the grey it fades to instead of white; per photo with several photos; the mesh stays printable."""
     from dataclasses import replace
 
     from litho_sphere.sphere.config import photo_configs
@@ -143,6 +143,19 @@ def test_edge_fade_white_vignette():
     assert full(np.radians([90, 90]), np.radians([90, 89]))[0] == pytest.approx(hi)
     with pytest.raises(ValueError):
         SphereConfig(edge_fade=-1)
+    # edge_fade_tone: the edge fades to that grey instead of pure white
+    # (100 = black: a black photo stays flat; a white one darkens at the edge).
+    for img, tone, edge, deep in ((black, 50, (lo + hi) / 2, hi), (black, 100, hi, hi),
+                                  (black + 1, 50, (lo + hi) / 2, lo)):
+        g = ThicknessField(img, replace(cfg, edge_fade_tone=tone))
+        t = g(np.radians([90, 90, 70]), np.radians([60 - 1e-9, 60 - deg / 2, 0]))
+        assert t[0] == pytest.approx(edge, abs=1e-5) and t[2] == pytest.approx(deep, abs=1e-6)
+        assert t[1] == pytest.approx((edge + deep) / 2, abs=1e-5)
+    for bad in (-1, 101):
+        with pytest.raises(ValueError):
+            SphereConfig(edge_fade_tone=bad)
+        with pytest.raises(ValueError):
+            SphereConfig(deco_edge_fade_tone=bad)
 
     # Several photos: each its own; the decoration between them never fades.
     cfgs = photo_configs(SphereConfig(diameter=60, resolution=1.0, lat_max=30),
@@ -159,6 +172,10 @@ def test_edge_fade_white_vignette():
     t = deco(np.full(3, np.pi / 2), np.radians([75.01, 90, 104.99]))
     assert t[0] == pytest.approx(lo, abs=1e-2) and t[2] == pytest.approx(lo, abs=1e-2)
     assert t[1] > lo + 0.5
+    # ... to its own grey (deco_edge_fade_tone), the photo keeps its own.
+    gcfgs = [replace(c, deco_edge_fade_tone=100, edge_fade_tone=0) for c in cfgs]
+    grey, _ = prepare_field([black, black], gcfgs, np.zeros((20, 20), np.float32))
+    assert grey(np.full(1, np.pi / 2), np.radians([75.01]))[0] == pytest.approx(hi, abs=1e-2)
     assert check_mesh(build_mesh(deco, eff)).printable
     assert check_mesh(build_sphere([black, black], cfgs)).printable
 

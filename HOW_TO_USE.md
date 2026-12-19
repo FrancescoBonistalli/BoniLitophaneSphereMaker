@@ -139,6 +139,7 @@ Not yet verified on a full ball: so far only the top part + lid were printed.
 | `--zoom` | 1 | zoom into the photo centre (1.5 = 150%): trims borders, same size on the ball |
 | `--pan-x` `--pan-y` | 0 / 0 | move the photo inside its area when zoom/crop cut part of it (% of the margin, -100..100, + = right / up) |
 | `--edge-fade` | 0 | white vignette: over this width (mm) inside its 4 edges the photo fades to white, no hard cut (0 = off) |
+| `--edge-fade-tone` | 0 | grey the vignette fades to instead of pure white (%, 0 = white, 100 = black) |
 | `--contrast` `--gamma` `--invert` | 1 / 1 / off | tone tweaks |
 | `--shadows` | 0 | change only the dark areas (−100 to 100 %): + = lighter, e.g. eyes that come out black, − = darker |
 | `--resolution` | 0.1 | detail (mm); 0.1 ≈ 180 MB / 4 s, 0.2 ≈ 46 MB / 1.5 s |
@@ -166,7 +167,7 @@ uv run litho-sphere photos/a.jpg photos/b.jpg photos/c.jpg \
 ```
 
 Every photo can have its own `lat_min`, `lat_max`, `lon_span` (max 360 /
-photos), `fit`, `zoom`, `pan_x`, `pan_y`, `edge_fade`, `gamma`, `contrast`,
+photos), `fit`, `zoom`, `pan_x`, `pan_y`, `edge_fade`, `edge_fade_tone`, `gamma`, `contrast`,
 `shadows`, `invert`:
 `--photo-param N KEY=VALUE` (N = 1 for the first photo, repeat as needed);
 the normal options are the value for the photos without their own. Not given,
@@ -244,12 +245,14 @@ turns it off). The defaults give the snowflake dark and raised on a light
 background. The photo's tone options don't touch it.
 `--deco-edge-fade 4` fades its room to white over 4 mm inside its four edges,
 like `--edge-fade` does for the photo (with both, the photo and the decoration
-meet in a continuous light strip).
+meet in a continuous light strip); `--deco-edge-fade-tone` is its grey, like
+`--edge-fade-tone`.
 
 In the app: the **Decorazione** panel under the tabs. Tick *Decorazione tra le
 foto*, pick the picture (the `decorations/` ones first, then your photos);
 while it is ticked the panel shows *Dimensione* and the decoration's own
-*Sfumatura bordi* (☆ = value the app opens with), *Contrasto*, *Gamma*,
+*Sfumatura bordi* and *Scurezza sfumatura* (☆ = value the app opens with),
+*Contrasto*, *Gamma*,
 *Ombre*, *Negativo*. The preview shows it at once
 (turn the view by 90° to see it from the front); if the photo fills its face
 a warning says there is no room. Presets save the choice and the settings.
@@ -296,6 +299,11 @@ bottom edge (sphere geometry); a smaller height (±35) reduces this.
   photo fades to white (thin wall), measured on the ball. Sides that meet the
   next copy (a photo as wide as its face) stay joined. In the app, ☆ next to
   the field makes the value shown the one the window opens with (★ = it is).
+- The fade to pure white leaves a groove along the edge (the wall goes down
+  to the white thickness, thinner than the plain ball) → raise
+  `--edge-fade-tone` (*Scurezza sfumatura*, slider under *Sfumatura bordi*):
+  the edge fades to a grey instead; with the default thicknesses ~48 % is the
+  plain wall, so photo and ball meet without a groove; 100 = black.
 - Low-contrast photo → `--contrast 1.3`. Too dark → `--gamma 0.8`.
 - Eyes or other small areas much blacker than the rest → `--shadows 40`
   (*Ombre* in the app, also per photo in *Più foto*); negative values make the

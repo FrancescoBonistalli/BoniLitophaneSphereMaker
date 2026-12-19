@@ -244,8 +244,9 @@ class ThicknessField:
         # TODO: optional cos(lat) compensation for the equirectangular stretch
         # towards the poles.
         t = brightness_to_thickness(b, cfg)
-        if cfg.edge_fade > 0:  # white vignette: fade to white near the edges
-            t = cfg.min_thickness + self._fade(lat, lon) * (t - cfg.min_thickness)
+        if cfg.edge_fade > 0:  # vignette: fade to white (or a grey) near the edges
+            edge = brightness_to_thickness(1.0 - cfg.edge_fade_tone / 100.0, cfg)
+            t = edge + self._fade(lat, lon) * (t - edge)
         t = np.where(inside, t, cfg.base_thickness)
         k = top_edge_slope(cfg)
         if k is not None:  # ramp up from the top edge instead of a step
@@ -344,7 +345,8 @@ class DecoratedField:
             c = replace(self.cfg, faces=1 if multi else self.cfg.faces, lon_center=lon_c,
                         lon_span=width, lat_min=lat_min, lat_max=lat_max, fit="stretch",
                         zoom=1.0, pan_x=0.0, pan_y=0.0,
-                        edge_fade=self.cfg.deco_edge_fade)
+                        edge_fade=self.cfg.deco_edge_fade,
+                        edge_fade_tone=self.cfg.deco_edge_fade_tone)
             canvas = decoration_canvas(decoration, width, lat_min, lat_max, self.cfg)
             self.fields.append(ThicknessField(canvas, c, wrap=False))
 

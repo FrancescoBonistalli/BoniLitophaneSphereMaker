@@ -124,9 +124,15 @@ class SphereConfig:
 
     edge_fade: float = _D["edge_fade"]
     """White vignette (mm, 0 = off): over this width inside the photo's four
-    edges the wall fades to min_thickness (white), so the photo has no hard
-    cut. Sides that meet the next copy of the photo (it fills its face) are
+    edges the wall fades to min_thickness (white; a grey with
+    edge_fade_tone), so the photo has no hard cut. Sides that meet the next copy of the photo (it fills its face) are
     left alone. See `ThicknessField.sample`."""
+
+    edge_fade_tone: float = _D["edge_fade_tone"]
+    """How dark the vignette's edge is (percent, 0..100): 0 = pure white
+    (min_thickness), 100 = black (max_thickness), linear in between like a
+    grey pixel. With the default thicknesses ~48 % is the plain wall
+    (base_thickness): no groove along the edge."""
 
     # --- Image tone ----------------------------------------------------------
     gamma: float = _D["gamma"]
@@ -167,6 +173,9 @@ class SphereConfig:
     deco_edge_fade: float = _D["deco_edge_fade"]
     """Like edge_fade, for the decoration: white vignette inside the four
     edges of the room between the photos (mm, 0 = off)."""
+
+    deco_edge_fade_tone: float = _D["deco_edge_fade_tone"]
+    """Like edge_fade_tone, for the decoration's vignette."""
 
     deco_invert: bool = _D["deco_invert"]
     """Like invert, for the decoration only. On by default: the standard
@@ -227,6 +236,8 @@ class SphereConfig:
             raise ValueError("pan_x and pan_y must be in [-100, 100]")
         if not 0.0 <= self.edge_fade <= 50.0:
             raise ValueError("edge_fade must be in [0, 50] mm")
+        if not 0.0 <= self.edge_fade_tone <= 100.0:
+            raise ValueError("edge_fade_tone must be in [0, 100]")
         if not 0.0 <= self.top_edge_angle <= 80.0:
             raise ValueError("top_edge_angle must be in [0, 80]")
         if self.gamma <= 0 or self.contrast <= 0:
@@ -239,6 +250,8 @@ class SphereConfig:
             raise ValueError("deco_gamma and deco_contrast must be > 0")
         if not 0.0 <= self.deco_edge_fade <= 50.0:
             raise ValueError("deco_edge_fade must be in [0, 50] mm")
+        if not 0.0 <= self.deco_edge_fade_tone <= 100.0:
+            raise ValueError("deco_edge_fade_tone must be in [0, 100]")
         if not -100.0 <= self.deco_shadows <= 100.0:
             raise ValueError("deco_shadows must be in [-100, 100]")
 
@@ -258,7 +271,7 @@ if _missing:
 # Several photos around the ball (`photo_configs`): these settings can differ
 # from photo to photo; all the others (ball, mesh, lon_center) are shared.
 PHOTO_KEYS = ("lat_min", "lat_max", "lon_span", "fit", "zoom", "pan_x", "pan_y",
-              "edge_fade", "gamma", "contrast", "shadows", "invert")
+              "edge_fade", "edge_fade_tone", "gamma", "contrast", "shadows", "invert")
 
 
 def photo_configs(cfg: SphereConfig, per_photo: Sequence[dict[str, Any]]) -> list[SphereConfig]:

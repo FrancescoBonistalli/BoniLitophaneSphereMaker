@@ -83,6 +83,8 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--edge-fade", type=float, default=d.edge_fade,
                    help="white vignette: the photo fades to white over this width "
                         "inside its edges (mm, 0 = off)")
+    g.add_argument("--edge-fade-tone", type=float, default=d.edge_fade_tone,
+                   help="grey the vignette fades to: 0 = pure white, 100 = black (%%)")
 
     g = p.add_argument_group("tone")
     g.add_argument("--gamma", type=float, default=d.gamma)
@@ -105,6 +107,8 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--deco-shadows", type=float, default=d.deco_shadows)
     g.add_argument("--deco-edge-fade", type=float, default=d.deco_edge_fade,
                    help="white vignette inside the edges of its room (mm, 0 = off)")
+    g.add_argument("--deco-edge-fade-tone", type=float, default=d.deco_edge_fade_tone,
+                   help="grey its vignette fades to (%%, 0 = pure white, 100 = black)")
     g.add_argument("--deco-invert", action=argparse.BooleanOptionalAction,
                    default=d.deco_invert,
                    help="invert the decoration (white on black -> dark on light)")
@@ -138,6 +142,7 @@ def main(argv: list[str] | None = None) -> int:
             pan_x=args.pan_x,
             pan_y=args.pan_y,
             edge_fade=args.edge_fade,
+            edge_fade_tone=args.edge_fade_tone,
             gamma=args.gamma,
             contrast=args.contrast,
             shadows=args.shadows,
@@ -148,6 +153,7 @@ def main(argv: list[str] | None = None) -> int:
             deco_shadows=args.deco_shadows,
             deco_invert=args.deco_invert,
             deco_edge_fade=args.deco_edge_fade,
+            deco_edge_fade_tone=args.deco_edge_fade_tone,
             resolution=args.resolution,
             smooth_resolution=args.smooth_resolution,
         )

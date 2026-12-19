@@ -21,8 +21,10 @@ snowflake) between the photos, scaled to the room they leave free, with its
 own size and tone (SphereConfig deco_*); Generate passes `--decoration FILE`.
 
 "Sfumatura bordi" (edge_fade per photo, deco_edge_fade for the decoration):
-white vignette inside the edges; "☆" next to it makes the shown value the
-one the window opens with (ui.json, `load_start_fade`).
+white vignette inside the edges; "Scurezza sfumatura" (edge_fade_tone,
+deco_edge_fade_tone) = the grey it fades to (0 = pure white); "☆" next to
+them makes the shown value the one the window opens with (ui.json,
+`load_start_fade`).
 
 `litho-ui --install-desktop` / `--uninstall-desktop`: applications-menu
 entry (desktop.py). Labels are in Italian (the user's language).
@@ -66,7 +68,8 @@ TOOLTIP_MS = 400  # pointer still on a symbol button this long: its name pops up
 TONE_KEYS = ("gamma", "contrast", "shadows", "invert")  # PHOTO_KEYS in the "Tono" box
 PRESETS_DIR = "presets"  # named settings, in the work folder
 PRESET_OPTIONS = ("use_cap", "flip", "keep_ball", "use_deco")  # GUI checkboxes saved with a preset
-FADE_KEYS = ("edge_fade", "deco_edge_fade")  # "Sfumatura bordi": ☆ = value at startup
+# "Sfumatura bordi" + "Scurezza sfumatura": ☆ = value at startup.
+FADE_KEYS = ("edge_fade", "edge_fade_tone", "deco_edge_fade", "deco_edge_fade_tone")
 # Their names in the list of unsaved changes ("● modificate").
 DIRTY_OPTIONS = {"use_cap": "tappo", "flip": "capovolta",
                  "keep_ball": "tieni anche la palla senza tappo",
@@ -112,12 +115,19 @@ SPHERE_SECTIONS: list[tuple[str, list[Spec]]] = [
         Spec("pan_y", "Sposta ↓ ↑ (%)", "Come sopra, in verticale: + = in alto.",
              rng=(-100, 100, 1), slider=True),
         Spec("edge_fade", "Sfumatura bordi (mm)", "Vignetta bianca: per questa larghezza, "
-             "dentro i 4 bordi, la foto sfuma verso il bianco (parete sottile), così non "
+             "dentro i 4 bordi, la foto sfuma verso il bianco (parete sottile; un grigio "
+             "con «Scurezza sfumatura»), così non "
              "finisce con un taglio netto. 0 = spenta. I lati che toccano la copia "
              "successiva (foto larga quanto tutta la copia) restano uniti, senza "
              "sfumatura. Nella scheda «Palla e foto», ☆ accanto al campo = apri sempre il "
              "programma con il valore mostrato (★ = è già quello di apertura).",
              rng=(0, 20, 0.5)),
+        Spec("edge_fade_tone", "Scurezza sfumatura (%)", "Il tono a cui arriva la "
+             "«Sfumatura bordi» sul bordo: 0 = bianco assoluto (la parete scende fino allo "
+             "spessore del bianco), più alto = un grigio più scuro, 100 = nero. Con gli "
+             "spessori predefiniti circa 48 = come la parete liscia: nessun avvallamento "
+             "lungo il bordo. Conta solo con la sfumatura accesa. ☆ = apri sempre il "
+             "programma con il valore mostrato.", rng=(0, 100, 1), slider=True),
     ]),
     ("Palla", [
         Spec("diameter", "Diametro (mm)", "Diametro esterno della palla liscia.",
@@ -162,12 +172,19 @@ DECO_SPECS: list[Spec] = [
     Spec("deco_size", "Dimensione (%)", "Grandezza del disegno della decorazione (per "
          "esempio il fiocco), in % del cerchio più grande che entra tra le foto: 100 = "
          "tocca i bordi delle foto.", rng=(10, 100, 5)),
+    Spec("deco_invert", "Negativo", "Inverte chiari e scuri della decorazione. Acceso "
+         "(predefinito): il fiocco bianco su nero viene scuro, in rilievo, su uno sfondo "
+         "chiaro.", kind="bool"),
     Spec("deco_edge_fade", "Sfumatura bordi (mm)", "Come la sfumatura della foto, per lo "
          "spazio della decorazione: per questa larghezza, dentro i suoi 4 bordi, "
          "decorazione e sfondo sfumano verso il bianco. Con la stessa sfumatura sulla "
          "foto il passaggio foto → decorazione diventa una striscia chiara continua. "
          "0 = spenta. ☆ = apri sempre il programma con il valore mostrato (★ = è già "
          "quello di apertura).", rng=(0, 20, 0.5)),
+    Spec("deco_edge_fade_tone", "Scurezza sfumatura (%)", "Come la scurezza della "
+         "sfumatura della foto, per la decorazione: 0 = sfuma fino al bianco assoluto, "
+         "più alto = fino a un grigio più scuro, 100 = nero. ☆ = apri sempre il programma "
+         "con il valore mostrato.", rng=(0, 100, 1)),
     Spec("deco_contrast", "Contrasto", "Come il contrasto della foto, solo per la "
          "decorazione (sfondo compreso): < 1 avvicina disegno e sfondo al grigio medio.",
          rng=(0.1, 3, 0.05)),
@@ -175,9 +192,6 @@ DECO_SPECS: list[Spec] = [
          "schiarisce, > 1 scurisce.", rng=(0.2, 3, 0.05)),
     Spec("deco_shadows", "Ombre (%)", "Come «Ombre» della foto, solo per la decorazione: + "
          "schiarisce le zone scure, - le scurisce, 0 = spento.", rng=(-100, 100, 5)),
-    Spec("deco_invert", "Negativo", "Inverte chiari e scuri della decorazione. Acceso "
-         "(predefinito): il fiocco bianco su nero viene scuro, in rilievo, su uno sfondo "
-         "chiaro.", kind="bool"),
 ]
 DECO_KEYS = tuple(s.name for s in DECO_SPECS)
 
@@ -1372,8 +1386,8 @@ def run_gui(workdir: Path) -> None:
             self.update_adv_note()
 
         def _fade_stars(self) -> None:
-            """"☆" after the "Sfumatura bordi" fields (photo, decoration): the
-            value at startup (ui.json) is the default of that field (and of the
+            """"☆" after the "Sfumatura bordi" / "Scurezza sfumatura" fields
+            (photo, decoration, FADE_KEYS): the value at startup (ui.json) is the default of that field (and of the
             photos' one in "Più foto"), of "Valori predefiniti" and of "↺"."""
             self.start_fade, self.fade_stars = {}, {}
             for key in FADE_KEYS:
@@ -1387,14 +1401,18 @@ def run_gui(workdir: Path) -> None:
                                  cursor="hand2")
                 star.grid(row=w.grid_info()["row"], column=w.grid_info()["column"] + 2,
                           sticky="w")
+                if p.spec.slider:  # the star goes before the slider, in its cell
+                    p.widgets[1].grid_configure(padx=(26, 0))
                 star.bind("<Button-1>", lambda e, k=key: self.set_start_fade(k), add="+")
-                self._tooltip(star, lambda k=key: (
-                    "Il programma si apre con questa sfumatura" if self._fade_is_start(k)
-                    else "Apri sempre il programma con questa sfumatura"))
+                what = f"questo valore di «{p.spec.label.split(' (')[0]}»"
+                self._tooltip(star, lambda k=key, what=what: (
+                    f"Il programma si apre con {what}" if self._fade_is_start(k)
+                    else f"Apri sempre il programma con {what}"))
                 self.fade_stars[key] = star
                 p.var.trace_add("write", lambda *a, k=key: self._show_fade_star(k))
                 self._show_fade_star(key)
-            self._main_photo_widgets.append(self.fade_stars["edge_fade"])
+                if key in PHOTO_KEYS:
+                    self._main_photo_widgets.append(star)
 
         def _fade_stores(self, key: str) -> list[dict[str, Param]]:
             return [self.params, self.slot_params] if key in PHOTO_KEYS else [self.params]
@@ -2593,11 +2611,15 @@ def load_start_model() -> str:
 
 
 def load_start_fade(key: str = "edge_fade") -> float:
-    """A "Sfumatura bordi" at startup (FADE_KEYS; ☆ next to it; none /
-    invalid = the default)."""
+    """A "Sfumatura bordi" / "Scurezza sfumatura" at startup (FADE_KEYS; ☆
+    next to it; none / invalid = the default)."""
     default = load_defaults()[key]
     v = load_ui_setting(key, default)
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= 50:
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return default
+    try:
+        SphereConfig(**{key: float(v)})  # in range
+    except ValueError:
         return default
     return float(v)
 

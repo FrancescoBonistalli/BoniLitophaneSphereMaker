@@ -29,6 +29,7 @@ zoom       = 1.0     # zoom into the photo centre before placing it (1.5 = 150%:
 pan_x      = 0.0     # move the photo inside its area when zoom/crop leave a margin (%, -100..100, + = right)
 pan_y      = 0.0     # same, vertically (%, -100..100, + = up)
 edge_fade  = 0.0     # white vignette: the photo fades to white over this width inside its 4 edges (mm, 0 = off)
+edge_fade_tone = 0.0  # grey the vignette fades to: 0 = pure white, 100 = black (%)
 
 [tone]
 gamma    = 1.0     # < 1 brightens, > 1 darkens the photo
@@ -45,6 +46,7 @@ deco_gamma    = 1.0    # tone of the decoration, like gamma
 deco_contrast = 0.4    # like contrast; < 1 = background and drawing closer to mid-grey
 deco_shadows  = 0.0    # like shadows (%, -100..100, 0 = off)
 deco_edge_fade = 0.0   # like edge_fade, inside the edges of the decoration's room (mm, 0 = off)
+deco_edge_fade_tone = 0.0  # like edge_fade_tone, for the decoration's fade (%)
 deco_invert   = true   # like invert; true: the white snowflake on black comes out dark (raised) on a light background
 
 [mesh]

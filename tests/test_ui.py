@@ -750,7 +750,7 @@ def test_start_cap_model(tmp_path, monkeypatch):
 
 
 def test_edge_fade_start_value(tmp_path, monkeypatch):
-    """"Sfumatura bordi": ☆ next to it makes the shown value the one the
+    """"Sfumatura bordi" (+ "Scurezza sfumatura"): ☆ next to it makes the shown value the one the
     window opens with (ui.json), also for the photos of "Più foto", for
     "Valori predefiniti" and for its ↺; Generate passes it only when it
     differs from the toml default; an invalid saved value = the default."""
@@ -764,9 +764,13 @@ def test_edge_fade_start_value(tmp_path, monkeypatch):
         app, seen = self.app, {}
         p = app.params["edge_fade"]
         dp, stars = app.params["deco_edge_fade"], app.fade_stars
+        tp, dtp = app.params["edge_fade_tone"], app.params["deco_edge_fade_tone"]
         seen["start"] = (p.get(), stars["edge_fade"]["text"],
                          app.slot_params["edge_fade"].get(), dp.get(),
                          stars["deco_edge_fade"]["text"])
+        seen["tones"] = (tp.get(), app.slot_params["edge_fade_tone"].get(), dtp.get(),
+                         stars["edge_fade_tone"]["text"],
+                         stars["deco_edge_fade_tone"]["text"])
         if len(runs) == 0:
             p.var.set("3")
             seen["changed"] = (stars["edge_fade"]["text"], app._reset_text(p))
@@ -775,6 +779,13 @@ def test_edge_fade_start_value(tmp_path, monkeypatch):
             dp.var.set("2")
             app.set_start_fade("deco_edge_fade")
             seen["deco_chosen"] = stars["deco_edge_fade"]["text"]
+            tp.var.set("48")
+            seen["tone_changed"] = stars["edge_fade_tone"]["text"]
+            app.set_start_fade("edge_fade_tone")
+            dtp.var.set("30")
+            app.set_start_fade("deco_edge_fade_tone")
+            seen["tone_chosen"] = (stars["edge_fade_tone"]["text"],
+                                   stars["deco_edge_fade_tone"]["text"])
             jobs = ui.build_jobs(Path("a.png"), "a", app.sphere_values(), None, False,
                                  tmp_path, decoration=Path("d.png"))
             seen["argv"] = jobs[0].argv
@@ -800,13 +811,17 @@ def test_edge_fade_start_value(tmp_path, monkeypatch):
     assert star == "☆" and "valore predefinito" in text
     assert first["chosen"] == ("★", "")
     assert first["deco_chosen"] == "★"
-    for opt, v in (("--edge-fade", "3"), ("--deco-edge-fade", "2")):
+    assert first["tones"] == (0.0, 0.0, 0.0, "★", "★")
+    assert first["tone_changed"] == "☆" and first["tone_chosen"] == ("★", "★")
+    for opt, v in (("--edge-fade", "3"), ("--deco-edge-fade", "2"),
+                   ("--edge-fade-tone", "48"), ("--deco-edge-fade-tone", "30")):
         assert first["argv"][first["argv"].index(opt) + 1] == v
     assert ui.load_ui_setting("edge_fade", None) == 3.0
     assert ui.load_ui_setting("deco_edge_fade", None) == 2.0
     ui.run_gui(tmp_path)
     second = runs[1]
     assert second["start"] == (3.0, "★", 3.0, 2.0, "★")
+    assert second["tones"] == (48.0, 48.0, 30.0, "★", "★")
     assert "2" in second["deco_reset_text"] and "apertura" in second["deco_reset_text"]
     assert "3" in second["reset_text"] and "valore di apertura" in second["reset_text"]
     assert second["reset"] == 3.0
@@ -815,6 +830,8 @@ def test_edge_fade_start_value(tmp_path, monkeypatch):
         assert ui.load_start_fade() == 0.0
     ui.save_ui_setting("deco_edge_fade", "x")
     assert ui.load_start_fade("deco_edge_fade") == 0.0
+    ui.save_ui_setting("edge_fade_tone", 101)
+    assert ui.load_start_fade("edge_fade_tone") == 0.0
 
 
 def test_cap_readout(tmp_path, monkeypatch):
