@@ -292,7 +292,11 @@ tube hanging inside the ball, 5 mm LED in a seat at the tube bottom
 soldered in a pocket to a 0.05 strip up the battery's side, over its - top.
 The lid's dome (16.8 x 1.5) presses the strip: tight = on. The light has
 no cord: solid lid (`lid_head` 3) with his hook on top (`_hook`, his
-"archetto tondo": rod 2.5, opening 6.3, 8.55 high, on a low round base),
+"archetto tondo": rod 2.5, opening 6.3, 8.55 high, on a low round base;
+`hook_fillet` (default 1, 0 = none) flares each leg's foot into the base with
+a quarter-circle fillet: extra rings at the start of the swept tube, started
+`FILLET_SINK` under the base (`hook_base_height` = its polygon profile), so
+no extra boolean — `test_hook_fillet`; the side picture draws it too),
 printed upright like his (`make_lid`: skirt rim on the bed, support only
 inside under the ceiling + dome; 45 deg `BED_CHAMFER` on the rim). **Inside = his
 measurements, placed from the disc top** (where the lid bears) exactly as he

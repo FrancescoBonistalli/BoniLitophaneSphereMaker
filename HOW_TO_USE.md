@@ -101,7 +101,10 @@ lid to switch off and it must still hold the hanging ball; it comes off
 after about 0.3 turns less than that (2.7 with 3). Print the ball upside down like the other model (Batte: supports
 only inside the battery tube); the lid upright like Batte's (skirt on the
 bed, hook up), with support only inside the skirt, under the ceiling and
-the dome. *Decorazione del coperchio* (`--lid-pattern`): `none` (plain) or
+the dome. *Raccordo gancio* (`--hook-fillet`, default 1 mm, 0 = none): the
+hook's legs flare into its round base with a rounded fillet, so the printed
+hook is stronger where it would break (up to about 1.4 mm with the default
+hook). *Decorazione del coperchio* (`--lid-pattern`): `none` (plain) or
 `batte`, the pattern of Batte's decorated lid (scalloped rim, two rows of
 beads, fleurs-de-lis and 4-point stars) in relief on the lid's outer wall,
 scaled to the lid's height (more thread turns = taller lid = bigger pattern;

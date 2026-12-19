@@ -65,6 +65,7 @@ POCKET_INTO_WALL = 0.2  # solder pocket reaches this far into the tube wall
 NUB_DIAMETER = 5.0  # battery + nub (drawing and interference check only)
 HOOK_BASE = 1.2  # height of the round base the hook's legs stand on (Batte's button)
 HOOK_BASE_MARGIN = 0.5  # base radius beyond the legs' outer side
+FILLET_SINK = 0.03  # hook fillet starts this far under the base (revolve facets)
 BED_CHAMFER = 0.4  # 45 deg chamfer on the skirt rim, on the bed (elephant foot)
 TURNS_MIN, TURNS_MAX = 2.0, 4.0  # thread_turns range (the lid comes off after ~turns - 0.3)
 _ROUND = 192  # segments of the round parts of the tube and lid
@@ -109,6 +110,7 @@ class BatteryCapConfig:
     hook_rod_diameter: float = _D["hook_rod_diameter"]
     hook_width: float = _D["hook_width"]
     hook_height: float = _D["hook_height"]
+    hook_fillet: float = _D["hook_fillet"]
     lid_fillet: float = _D["lid_fillet"]
     lid_pattern: str = _D["lid_pattern"]
 
@@ -119,7 +121,7 @@ class BatteryCapConfig:
             v = getattr(self, f.name)
             if isinstance(v, str):
                 continue
-            if v < 0 or (v == 0 and f.name not in ("lid_fillet", "led_offset",
+            if v < 0 or (v == 0 and f.name not in ("lid_fillet", "hook_fillet", "led_offset",
                                                      "strip_thickness", "mouth_chamfer")):
                 raise ValueError(f"{f.name} must be > 0")
         if not TURNS_MIN <= self.thread_turns <= TURNS_MAX:
@@ -151,7 +153,12 @@ class BatteryCapConfig:
         if self.hook_height - self.hook_rod_diameter - HOOK_BASE < 2.0:
             raise ValueError("hook_height too small: the hook's opening must stand >= 2 mm "
                              "above its base")
-        if (self.hook_width / 2 + self.hook_rod_diameter + HOOK_BASE_MARGIN + self.lid_fillet
+        legs = self.hook_height - self.hook_width / 2 - self.hook_rod_diameter
+        if self.hook_fillet > 0 and HOOK_BASE + self.hook_fillet + 0.3 > legs:
+            raise ValueError("hook_fillet too large: it must end below the hook's half "
+                             "circle")
+        if (self.hook_width / 2 + self.hook_rod_diameter
+                + max(HOOK_BASE_MARGIN, self.hook_fillet) + self.lid_fillet
                 > self.cut_diameter / 2):
             raise ValueError("hook_width too large for the lid")
 
@@ -182,7 +189,7 @@ if _missing:
 
 # Parameters that shape only the lid (litho-lid), and those shared by lid and cap.
 LID_ONLY = ("lid_head", "dome_diameter", "dome_height", "hook_rod_diameter", "hook_width",
-            "hook_height", "lid_fillet", "lid_pattern")
+            "hook_height", "hook_fillet", "lid_fillet", "lid_pattern")
 LID_SHARED = ("cut_diameter", "thread_turns", "thread_pitch", "thread_depth", "thread_root",
               "thread_tip", "thread_clearance", "lid_wall", "axial_clearance",
               "battery_top_gap", "battery_diameter", "battery_clearance", "strip_thickness")
@@ -331,7 +338,27 @@ def _hook(cfg: BatteryCapConfig, lid_top: float) -> mf.Manifold:
     c, s = np.cos(t)[None, :, None], np.sin(t)[None, :, None]
     p3 = np.column_stack([path[:, 0], np.zeros(len(path)), path[:, 1]])[:, None, :]
     n3 = np.column_stack([normal[:, 0], np.zeros(len(path)), normal[:, 1]])[:, None, :]
-    rings = p3 + rr * (c * n3 + s * np.array([0.0, 1.0, 0.0]))  # (points, 48, 3)
+    around = c * n3 + s * np.array([0.0, 1.0, 0.0])  # unit vectors round the axis
+    rings = p3 + rr * around  # (points, 48, 3)
+    f = cfg.hook_fillet
+    if f > 0:
+        # Each leg flares out at its foot: a quarter circle of radius f from
+        # the base surface (r = rr + f) up to the rod (r = rr), started
+        # FILLET_SINK under the base at each point round the leg; below it a
+        # straight piece down to the foot inside the head.
+        beta = np.linspace(0, math.pi / 2, 13)
+        lean = rr + f - f * np.sin(beta)
+        rise = f - f * np.cos(beta)
+
+        def flare(i: int) -> np.ndarray:
+            out = p3[i, 0] + (rr + f) * around[i]  # foot of the fillet, round the leg
+            h = lid_top + hook_base_height(cfg, np.hypot(out[:, 0], out[:, 1])) - FILLET_SINK
+            ring = p3[i, 0][None, None, :] + lean[:, None, None] * around[i][None]
+            ring[..., 2] = h[None, :] + rise[:, None]
+            foot = p3[i] + (rr + f) * around[i]
+            return np.concatenate([foot[None], ring])  # foot -> rod
+
+        rings = np.concatenate([flare(0), rings[1:-1], flare(-1)[::-1]])
     k, m = rings.shape[:2]
     verts = np.vstack([rings.reshape(-1, 3), path[[0, -1]] @ [[1, 0, 0], [0, 0, 1]]])
     i, j = np.meshgrid(np.arange(k - 1), np.arange(m), indexing="ij")
@@ -352,10 +379,9 @@ def _hook(cfg: BatteryCapConfig, lid_top: float) -> mf.Manifold:
             tri_verts=np.ascontiguousarray(faces[:, ::-1], dtype=np.uint32)))
     if rod.status() != mf.Error.NoError:
         raise RuntimeError(f"hook rod: {rod.status().name}")
-    rb = hook_base_radius(cfg)
-    u = np.linspace(0, 1, 9)  # low dome: r = rb * sqrt(1 - 0.75 u^2), like Batte's button
-    prof = ([(0.0, lid_top - 0.3), (rb, lid_top - 0.3)]
-            + [(rb * math.sqrt(1 - 0.75 * x * x), lid_top + HOOK_BASE * x) for x in u]
+    r, z = _hook_base_profile(cfg)
+    prof = ([(0.0, lid_top - 0.3), (r[0], lid_top - 0.3)]
+            + [(ri, lid_top + zi) for ri, zi in zip(r, z, strict=True)]
             + [(0.0, lid_top + HOOK_BASE)])
     base = mf.Manifold.revolve(mf.CrossSection([np.array(prof, dtype=float)]), 96)
     return rod + base
@@ -373,6 +399,30 @@ def hook_path(cfg: BatteryCapConfig, lid_top: float) -> tuple[np.ndarray, np.nda
     path = np.vstack([[-xa, foot], np.column_stack([xa * np.cos(a), knee + xa * np.sin(a)]),
                       [xa, foot]])
     return path, a
+
+
+def _hook_base_profile(cfg: BatteryCapConfig) -> tuple[np.ndarray, np.ndarray]:
+    """(r, z above the head) of the hook's round base, edge -> top: a low
+    dome like Batte's button, r = rb * sqrt(1 - 0.75 u^2), z = HOOK_BASE * u."""
+    u = np.linspace(0, 1, 9)
+    return hook_base_radius(cfg) * np.sqrt(1 - 0.75 * u * u), HOOK_BASE * u
+
+
+def hook_base_height(cfg: BatteryCapConfig, r: np.ndarray) -> np.ndarray:
+    """Height of the hook's round base above the head at radius r (0 off
+    the base), on its polygon profile (what _hook revolves)."""
+    pr, pz = _hook_base_profile(cfg)
+    return np.interp(np.asarray(r, dtype=float), pr[::-1], pz[::-1], left=HOOK_BASE, right=0.0)
+
+
+def hook_fillet_radius(cfg: BatteryCapConfig, dz: np.ndarray) -> np.ndarray:
+    """Radius of a hook leg dz mm above the start of its fillet: rr + f at
+    the start (and below), back to rr after f mm (quarter circle)."""
+    rr, f = cfg.hook_rod_diameter / 2, cfg.hook_fillet
+    if f <= 0:
+        return np.full(np.shape(dz), rr)
+    d = np.clip(np.asarray(dz, dtype=float), 0, f)
+    return rr + f - np.sqrt(np.maximum(f * f - (f - d) ** 2, 0))
 
 
 def hook_base_radius(cfg: BatteryCapConfig) -> float:

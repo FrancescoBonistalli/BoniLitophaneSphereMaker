@@ -576,6 +576,26 @@ def _battery_lid_side(cfg: battery_cap.BatteryCapConfig | None, width: int, heig
     sub_depth[front] = dy[front]
     sub_n[front] = np.stack([px - cx, dy, pz - cz], -1)[front]
     depth[box], normal[box] = sub_depth, sub_n
+    # Fillet at the foot of each leg: a surface of revolution round the
+    # leg's axis, radius hook_fillet_radius above the base under it.
+    f = cfg.hook_fillet
+    xa = cfg.hook_width / 2 + rr
+    for x0 in (-xa, xa) if f > 0 else ():
+        sel = ((np.abs(x - x0) < rr + f) & (z > lid_h - 0.2)
+               & (z < lid_h + battery_cap.HOOK_BASE + f + 0.1))
+        px, pz = x[sel], z[sel]
+        dx = px - x0
+        y0 = np.sqrt(np.maximum((rr + f / 2) ** 2 - dx * dx, 0))  # ~ where it starts
+        hb = lid_h + battery_cap.hook_base_height(cfg, np.hypot(px, y0)) - battery_cap.FILLET_SINK
+        rho = battery_cap.hook_fillet_radius(cfg, pz - hb)
+        slope = (battery_cap.hook_fillet_radius(cfg, pz - hb + 0.01)
+                 - battery_cap.hook_fillet_radius(cfg, pz - hb - 0.01)) / 0.02
+        dy = np.sqrt(np.maximum(rho * rho - dx * dx, 0))
+        sub_depth, sub_n = depth[sel], normal[sel]
+        front = (np.abs(dx) < rho) & (pz >= hb) & (dy > sub_depth)
+        sub_depth[front] = dy[front]
+        sub_n[front] = np.stack([dx, dy, -slope * rho], -1)[front]
+        depth[sel], normal[sel] = sub_depth, sub_n
     # Light.
     drawn = np.isfinite(depth)
     nn = normal / np.maximum(np.linalg.norm(normal, axis=-1, keepdims=True), 1e-9)
@@ -694,6 +714,9 @@ CR123A = CapModel(
         "hook_width": ("Larghezza foro gancio", "Larghezza dell'apertura tra le gambe del gancio."),
         "hook_height": ("Altezza gancio", ("Altezza del gancio sopra la testa del coperchio "
                         "(base compresa).")),
+        "hook_fillet": ("Raccordo gancio", ("Raccordo alla base delle gambe del gancio, "
+                        "dove si attaccano alla base tonda: il gancio stampato è più "
+                        "robusto. 0 = nessuno.")),
         "lid_fillet": ("Raccordo coperchio", ("Raccordo sul bordo esterno in cima alla testa; "
                        "0 = nessuno.")),
         "lid_pattern": ("Decoro coperchio", ("Disegno in rilievo sulla parete esterna del "

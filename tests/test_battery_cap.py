@@ -7,9 +7,12 @@ import trimesh
 from litho_sphere import SphereConfig, build_sphere
 from litho_sphere.caps.cr123a.battery_cap import (
     BED_CHAMFER,
+    FILLET_SINK,
+    HOOK_BASE,
     BatteryCapConfig,
     BatteryGeometry,
     add_battery_cap,
+    hook_fillet_radius,
     make_lid,
 )
 from litho_sphere.caps.screw_lid.light_cap import _to_manifold, flip_for_printing
@@ -113,13 +116,45 @@ def test_solid_lid_with_hook():
     assert r.max() == pytest.approx(rl - BED_CHAMFER, abs=0.01)  # chamfered rim
     head = cfg.cap_height - cfg.axial_clearance + cfg.lid_head
     # The hook stands in the y = 0 plane: its legs + half circle are rods of
-    # the given diameter, the opening between them is hook_width wide.
-    above = v[v[:, 2] > head + 1.3]
+    # the given diameter (above the fillets at their feet), the opening
+    # between them is hook_width wide.
+    above = v[v[:, 2] > head + HOOK_BASE + cfg.hook_fillet]
     assert np.abs(above[:, 1]).max() == pytest.approx(cfg.hook_rod_diameter / 2, abs=0.02)
     legs = above[above[:, 2] < head + 3]
     assert np.abs(legs[:, 0]).min() == pytest.approx(cfg.hook_width / 2, abs=0.05)
     assert np.abs(legs[:, 0]).max() == pytest.approx(cfg.hook_width / 2
                                                      + cfg.hook_rod_diameter, abs=0.05)
+
+
+def test_hook_fillet():
+    """hook_fillet flares each leg's foot into the base (stronger printed):
+    the legs are hook_fillet wider at the base, back to the rod above it;
+    0 = the plain hook; still one closed solid; too large is rejected."""
+    plain, _ = make_lid(BatteryCapConfig(hook_fillet=0))
+    for f in (0.5, 1.0, 1.4):
+        cfg = BatteryCapConfig(hook_fillet=f)
+        lid, battery_mm3 = make_lid(cfg)
+        assert battery_mm3 == 0
+        m = _to_manifold(lid)
+        assert m.genus() == 1 and lid.volume > plain.volume + 0.5 * f
+        head = cfg.lid_height
+        v = lid.vertices
+        xa = cfg.hook_width / 2 + cfg.hook_rod_diameter / 2
+        near = np.hypot(np.abs(v[:, 0]) - xa, v[:, 1]) < cfg.hook_rod_diameter / 2 + f + 0.02
+        foot = v[near & (v[:, 2] > head) & (v[:, 2] < head + 1.5)]
+        # widest round the leg where the fillet comes out of the base (it
+        # starts FILLET_SINK under it): inside the opening, on the flat top...
+        out = hook_fillet_radius(cfg, FILLET_SINK)
+        assert np.abs(foot[:, 0]).min() == pytest.approx(xa - out, abs=0.02)
+        # ... and sideways, on the sloping base
+        rr = cfg.hook_rod_diameter / 2
+        assert rr + 0.6 * f < np.abs(foot[:, 1]).max() < rr + f + 0.02
+        # the hook above it is unchanged
+        assert lid.bounds[1, 2] == pytest.approx(plain.bounds[1, 2])
+    lid, _ = make_lid(BatteryCapConfig(hook_fillet=0))
+    assert lid.volume == pytest.approx(plain.volume)
+    with pytest.raises(ValueError, match="hook_fillet"):
+        BatteryCapConfig(hook_fillet=1.6)
 
 
 def test_lid_stays_watertight_as_stl(tmp_path):
