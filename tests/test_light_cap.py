@@ -148,3 +148,43 @@ def test_cli(tmp_path, capsys):
         assert mesh.is_watertight and mesh.bounds[0, 2] == pytest.approx(0, abs=1e-4)
     with pytest.raises(SystemExit):  # lid-only option not on litho-cap
         main([str(src), "--neck-hole-diameter", "14"])
+
+
+def test_cap_models():
+    """The current cap is the default model; its parameters are CapConfig's."""
+    from dataclasses import fields
+
+    from litho_sphere.cap_models import (
+        CAP_MODELS,
+        DEFAULT_CAP_MODEL,
+        SCREW_LID,
+        model_of,
+    )
+    from litho_sphere.light_cap import LID_ONLY, LID_SHARED
+
+    assert DEFAULT_CAP_MODEL == "screw-lid" and CAP_MODELS[DEFAULT_CAP_MODEL] is SCREW_LID
+    assert model_of(CapConfig(cut_diameter=42)) is SCREW_LID
+    names = [f.name for f in fields(CapConfig)]
+    assert [n for _, keys in SCREW_LID.sections() for n in keys] == names
+    assert SCREW_LID.cap_params() == [n for n in names if n not in LID_ONLY]
+    assert set(SCREW_LID.lid_params()) == set(LID_ONLY + LID_SHARED)
+    res = SCREW_LID.make_lid(CapConfig())
+    assert check_mesh(res.lid).printable and res.interference_mm3 == {"lid/neck": 0.0}
+
+
+def test_cli_other_model(tmp_path, capsys, ring_model):
+    """--model picks the generator and its own options."""
+    from litho_sphere.cap_cli import lid_main, main
+    from litho_sphere.export import export_stl
+
+    src = export_stl(ball(), tmp_path / "b.stl")
+    assert main([str(src), "--model", "ring", "--ring-height", "5"]) == 0
+    out = capsys.readouterr().out
+    assert "model ring" in out and "ring 5 mm" in out and "Lid:" not in out  # no lid
+    assert (tmp_path / "b_cap.stl").is_file()
+    with pytest.raises(SystemExit):  # the other model's option
+        main([str(src), "--model", "ring", "--cut-diameter", "42"])
+    with pytest.raises(SystemExit):
+        main([str(src), "--model", "nope"])
+    assert lid_main(["--model", "ring", "-o", str(tmp_path / "l.stl")]) == 2
+    assert "no separate lid" in capsys.readouterr().err

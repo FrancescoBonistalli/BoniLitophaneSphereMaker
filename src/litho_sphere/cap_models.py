@@ -1,0 +1,371 @@
+"""Light-cap models: the cap + light housing (+ lid) generators to choose from.
+
+A model turns a closed ball made by litho-sphere into a ball for a light:
+it cuts the ball, adds its cap with the light's housing and, if it has one,
+makes the separate lid. It measures the ball on its mesh, so every model
+fits every ball. Each model has its own parameters: a dataclass whose
+defaults come from its own toml (sections = groups in the GUI, inline
+comments = CLI help), kept in sync like CapConfig / cap_defaults.toml.
+
+`litho-cap --model KEY`, `litho-lid --model KEY` and the GUI ("Tappo luce"
+tab) use CAP_MODELS; the first one is the default.
+
+Adding a model: its geometry module (like light_cap.py) + its defaults toml
++ a CapModel entry in CAP_MODELS below, with the Italian GUI labels, a
+`preview` function (what the GUI preview draws of it) and, optionally, a
+`picture` (static section drawing in the "Tappo luce" tab: section_picture).
+"""
+
+from __future__ import annotations
+
+import math
+import tomllib
+from collections.abc import Callable
+from dataclasses import dataclass, field, fields
+from importlib.resources.abc import Traversable
+from typing import Any
+
+import manifold3d as mf
+import numpy as np
+import trimesh
+from PIL import Image, ImageDraw, ImageFont
+
+from litho_sphere import light_cap
+from litho_sphere.config import load_defaults, toml_comments
+
+
+@dataclass
+class CapPreview:
+    """What the GUI preview shows of a cap on a ball (mm, ball centre at the
+    origin, z up)."""
+
+    cut_z: float  # the ball is gone above this
+    base_z: float  # from here up to the cut the wall is backed inside: no light
+    top_extra: float  # how far the parts stick out above the ball's top (view fit)
+    # Drawn on the preview: (image, px per mm, centre x, centre y, view elevation
+    # in deg) -> the parts above the cut. Seen from below (elevation < 0) it is
+    # called before the ball is drawn, which then covers what it hides.
+    draw: Callable[[Image.Image, float, float, float, float], None]
+    warnings: list[str] = field(default_factory=list)  # in Italian (GUI)
+
+
+@dataclass
+class LidResult:
+    lid: trimesh.Trimesh  # print orientation
+    interference_mm3: dict[str, float]  # with the light (0 expected)
+    summary: list[str]  # report lines (litho-lid prints them)
+
+
+@dataclass(frozen=True)
+class CapModel:
+    """One cap generator.
+
+    `add_cap(ball, cfg)` returns an object with `ball` (the ball with the cap,
+    assembled orientation), `warnings`, `interference_mm3` (part name ->
+    volume, 0 expected) and `summary` (report lines); ValueError when the
+    ball doesn't suit the parameters. `make_lid(cfg)` makes the lid alone
+    (None: the model has no separate lid). `preview(cfg, radius, inner_radius)`
+    -> CapPreview for a ball with those radii (ValueError if it doesn't fit).
+    """
+
+    key: str  # --model, presets
+    title: str  # GUI list (Italian)
+    hint: str  # GUI explanation (Italian)
+    about: str  # CLI help (English)
+    config: type  # parameter dataclass
+    defaults_file: Traversable  # its defaults toml
+    labels: dict[str, tuple[str, str]]  # parameter -> (GUI label, GUI explanation)
+    section_titles: dict[str, str]  # toml section -> GUI group title
+    add_cap: Callable[[trimesh.Trimesh, Any], Any]
+    preview: Callable[[Any, float, float], CapPreview]
+    make_lid: Callable[[Any], LidResult] | None = None
+    lid_only: tuple[str, ...] = ()  # parameters that shape only the lid (litho-lid)
+    lid_shared: tuple[str, ...] = ()  # needed by both: the lid fits only with the same values
+    lid_file: str = "lid.stl"  # the standard lid, in output/
+    # Static picture of the model (default parameters): (width, height,
+    # background RGB) -> image, shown under the model list. None = no picture.
+    picture: Callable[[int, int, tuple], Image.Image] | None = None
+
+    def help(self) -> dict[str, str]:
+        """CLI help of each parameter (inline comments of the toml)."""
+        return toml_comments(self.defaults_file)
+
+    def sections(self) -> list[tuple[str, list[str]]]:
+        """Parameters grouped like the toml: [(GUI group title, names)]."""
+        data = tomllib.loads(self.defaults_file.read_text(encoding="utf-8"))
+        return [(self.section_titles.get(sec, sec), list(keys)) for sec, keys in data.items()]
+
+    def defaults(self) -> dict[str, Any]:
+        d = self.config()
+        return {f.name: getattr(d, f.name) for f in fields(self.config)}
+
+    def cap_params(self) -> list[str]:
+        """litho-cap options."""
+        return [n for n in self.defaults() if n not in self.lid_only]
+
+    def lid_params(self) -> list[str]:
+        """litho-lid options."""
+        return [n for n in self.defaults() if n in self.lid_only or n in self.lid_shared]
+
+
+# ------------------------------------------------- screw lid (light_cap.py)
+LID = (215, 220, 228)
+LID_TOP = (238, 241, 246)
+LID_EDGE = (120, 125, 135)
+LID_UNDER = (176, 180, 188)  # underside of the lid, seen from below
+
+
+def _screw_lid_preview(cap: light_cap.CapConfig, radius: float,
+                       inner_radius: float) -> CapPreview:
+    g = light_cap.CapGeometry.compute(cap, radius, inner_radius)
+    warnings = []
+    # Same rule as litho-cap: the housing must clear the plain inner wall.
+    hd = math.hypot(cap.body_width / 2 + g.housing_ext, cap.light_thickness / 2 + g.housing_ext)
+    z = max(abs(g.floor_z), abs(g.base_z))
+    if g.inner_radius**2 - z**2 < (hd + 0.5) ** 2:
+        warnings.append("palla troppo piccola per la lucina: l'alloggio tocca la "
+                        "parete (il tappo darebbe errore)")
+    return CapPreview(
+        cut_z=g.cut_z, base_z=g.base_z,
+        top_extra=cap.cap_height + cap.lid_thickness + 2,
+        draw=lambda img, scale, cx, cy, elev: _draw_screw_lid(img, g, cap, scale, cx, cy, elev),
+        warnings=warnings)
+
+
+def _draw_screw_lid(img: Image.Image, g: light_cap.CapGeometry, cap: light_cap.CapConfig,
+                    scale: float, cx: float, cy: float, view_elev: float) -> None:
+    """The screw lid (cylinder) on the cut, with the neck and the cord. From
+    above: top face with the neck hole; from below (view_elev < 0): the
+    underside, and the neck / cord behind the lid (the ball, drawn after,
+    covers what it hides)."""
+    draw = ImageDraw.Draw(img)
+    e = math.radians(view_elev)
+    rc = cap.cut_diameter / 2 * scale
+    k = max(abs(math.sin(e)), 0.004)  # ellipse flattening
+    below = view_elev < 0
+
+    def y_of(z: float) -> float:
+        return cy - z * math.cos(e) * scale
+
+    def ellipse(y: float, r: float, **kw) -> None:
+        draw.ellipse((cx - r, y - r * k, cx + r, y + r * k), **kw)
+
+    z0, z1 = g.cut_z + cap.axial_clearance, g.top_z + cap.lid_thickness
+    y0, y1 = y_of(z0), y_of(z1)
+    rn = cap.neck_diameter / 2 * scale
+    yn = y_of(g.top_z + 9)
+
+    def neck() -> None:  # the light's neck sticking out of the hole, and the cord (= hanger)
+        draw.rectangle((cx - rn, yn, cx + rn, y1), fill=(245, 245, 245), outline=LID_EDGE)
+        ellipse(yn, rn, fill=(250, 250, 250), outline=LID_EDGE)
+        top = max(4.0, yn - 4 * scale)
+        draw.line((cx, yn, cx, top), fill=(200, 60, 60), width=max(1, round(0.8 * scale)))
+
+    if below:
+        neck()
+        ellipse(y1, rc, fill=LID, outline=LID_EDGE)  # top face: only its rim shows
+    else:
+        ellipse(y0, rc, fill=LID, outline=LID_EDGE)
+    draw.rectangle((cx - rc, y1, cx + rc, y0), fill=LID)
+    draw.line((cx - rc, y1, cx - rc, y0), fill=LID_EDGE)
+    draw.line((cx + rc, y1, cx + rc, y0), fill=LID_EDGE)
+    if below:
+        ellipse(y0, rc, fill=LID_UNDER, outline=LID_EDGE)
+    else:
+        ellipse(y1, rc, fill=LID_TOP, outline=LID_EDGE)
+        ellipse(y1, cap.neck_hole_diameter / 2 * scale, fill=(70, 72, 80))
+        neck()
+
+
+# ------------------------------------------------- static pictures
+@dataclass
+class SectionPart:
+    shape: mf.Manifold  # assembled position, mm
+    fill: tuple
+    outline: tuple
+
+
+def _area(pts: np.ndarray) -> float:
+    x, y = pts[:, 0], pts[:, 1]
+    return 0.5 * float((x * np.roll(y, -1) - np.roll(x, -1) * y).sum())
+
+
+def section_picture(parts: list[SectionPart], window: tuple[float, float, float, float],
+                    labels: list[tuple[str, tuple[float, float], tuple[float, float]]],
+                    width: int, height: int, background: tuple,
+                    caption: str = "") -> Image.Image:
+    """Section of the parts through the plane y = 0 (x to the right, z up),
+    drawn in order (later on top). window = (x0, x1, z0, z1) in mm, fitted
+    into the image; labels = (text, point (x, z), text position (x, z)): the
+    text there with a line to the point; caption: bottom left, dimmer."""
+    img = Image.new("RGB", (width, height), background)
+    draw = ImageDraw.Draw(img)
+    size = max(11, round(height / 22))
+    try:
+        font = ImageFont.load_default(size=size)
+    except TypeError:  # Pillow < 10.1: fixed-size bitmap font
+        font = ImageFont.load_default()
+    strip = size + 8 if caption else 0  # caption line under the drawing
+    x0, x1, z0, z1 = window
+    k = min(width / (x1 - x0), (height - strip) / (z1 - z0))
+    ox, oz = (width - k * (x1 - x0)) / 2, (height - strip - k * (z1 - z0)) / 2
+
+    def px(x: float, z: float) -> tuple[float, float]:
+        return ox + (x - x0) * k, height - strip - oz - (z - z0) * k
+
+    for part in parts:
+        # Rotating +90 deg about x maps (x, y, z) to (x, -z, y): the slice at
+        # the new z = 0 is the y = 0 plane, with -z as its second coordinate.
+        polys = part.shape.rotate((90, 0, 0)).slice(0).to_polygons()
+        # Holes (clockwise contours, negative area): drawn with the
+        # background after the filled outlines.
+        for hole in (False, True):
+            for pts in polys:
+                if (_area(pts) < 0) != hole:
+                    continue
+                xy = [px(x, -mz) for x, mz in pts]
+                draw.polygon(xy, fill=background if hole else part.fill,
+                             outline=part.outline)
+    if strip:
+        draw.rectangle((0, height - strip, width, height), fill=background)
+    for text, point, at in labels:
+        tx, ty = px(*at)
+        draw.line((px(*point), (tx, ty)), fill=(200, 200, 205), width=1)
+        draw.ellipse((*(c - 2 for c in px(*point)), *(c + 2 for c in px(*point))),
+                     fill=(200, 200, 205))
+        box = draw.textbbox((tx, ty), text, font=font, anchor="lm")
+        draw.rectangle((box[0] - 3, box[1] - 2, box[2] + 3, box[3] + 2), fill=background)
+        draw.text((tx, ty), text, fill=(235, 235, 240), font=font, anchor="lm")
+    if caption:
+        draw.text((6, height - 5), caption, fill=(150, 152, 160), font=font, anchor="ld")
+    return img
+
+
+LIFT = 9.0  # mm: the lid drawn lifted off the cap, to show both
+
+
+def _screw_lid_picture(width: int, height: int, background: tuple) -> Image.Image:
+    """Section of the top of a default ball with the screw-lid cap: ball
+    wall + cap + housing, the light in it, the lid lifted above."""
+    cfg, d = light_cap.CapConfig(), load_defaults()
+    r = d["diameter"] / 2
+    r_in = r - d["base_thickness"]
+    g = light_cap.CapGeometry.compute(cfg, r, r_in)
+    g.base_radius = (r + r_in) / 2
+    p = light_cap.cap_parts(cfg, g)
+    shell = mf.Manifold.sphere(r, 180) - mf.Manifold.sphere(r_in, 180)
+    body = ((shell + p["base"] + p["housing"]).trim_by_plane((0, 0, -1), -g.cut_z)
+            + p["disc"] - (p["pocket"] + p["led_hole"]))
+    lid = p["lid"].translate((0, 0, LIFT))
+    parts = [SectionPart(body, (226, 186, 120), (120, 90, 50)),
+             SectionPart(p["light"], (120, 124, 134), (230, 230, 235)),
+             SectionPart(lid, LID, LID_EDGE)]
+    top = g.top_z + cfg.lid_thickness + LIFT
+    xr = cfg.cut_diameter / 2
+    hx = cfg.body_width / 2 + g.housing_ext
+    labels = [
+        ("coperchio a vite", (xr - cfg.lid_wall / 2, top - 1), (xr + 6, top + 3)),
+        ("tappo filettato", (xr - cfg.lid_wall - cfg.thread_clearance - 0.5, g.top_z - 1.5),
+         (xr + 6, g.top_z + 1)),
+        ("palla", (math.sqrt(r**2 - (g.cut_z - 8) ** 2) - 0.8, g.cut_z - 8),
+         (r - 4, g.cut_z - 3)),
+        ("alloggio", (hx - g.housing_ext / 2, g.taper_z - 4), (r - 12, g.taper_z - 12)),
+        ("lucina", (-cfg.body_width / 4, g.taper_z), (-r + 2, g.taper_z + 6)),
+    ]
+    window = (-r - 1, r + 13, g.led_tip_z - 3, top + 12)
+    return section_picture(parts, window, labels, width, height, background,
+                           "sezione, coperchio sollevato, misure predefinite")
+
+
+def _screw_lid_lid(cfg: light_cap.CapConfig) -> LidResult:
+    lid, neck_mm3 = light_cap.make_lid(cfg)
+    gap = (cfg.neck_hole_diameter - cfg.neck_diameter) / 2
+    return LidResult(lid, {"lid/neck": neck_mm3}, [
+        (f"diameter {cfg.cut_diameter:g}, neck hole {cfg.neck_hole_diameter:g} (neck "
+         f"{cfg.neck_diameter:g}: gap {gap:.2f} mm per side)")])
+
+
+SCREW_LID = CapModel(
+    key="screw-lid",
+    title="Lucina a batteria, coperchio a vite",
+    hint="Per la lucina LED a batteria (CR2032) con il cordino dell'interruttore: la "
+         "palla viene tagliata in cima e stampata insieme al tappo filettato, con "
+         "l'alloggio che pende dentro e il LED che sporge dal fondo. Il coperchio a vite "
+         "è a parte e ha il foro per il collo della lucina e il cordino, che fa anche da "
+         "gancio. Il coperchio è uguale per tutte le palle: Genera lo rifà solo se ne "
+         "cambi le misure.",
+    about="integral threaded cap with a hanging housing for a battery LED light "
+          "(CR2032, pull cord) + separate screw lid with the cord hole",
+    config=light_cap.CapConfig,
+    defaults_file=light_cap.CAP_DEFAULTS_FILE,
+    labels={
+        "cut_diameter": ("Diametro taglio (mm)", ("Diametro del taglio in cima = diametro "
+                         "del coperchio.")),
+        "led_diameter": ("Diametro LED", "Diametro del LED della lucina."),
+        "led_height": ("Sporgenza LED", "Quanto sporge il LED sotto la parte piatta."),
+        "flat_width": ("Larghezza parte piatta", ("Larghezza della parte piatta intorno "
+                       "al LED.")),
+        "taper_height": ("Altezza raccordo", ("Altezza della parte che si allarga dalla "
+                         "parte piatta al corpo.")),
+        "body_width": ("Larghezza corpo", "Larghezza massima del corpo della lucina."),
+        "body_height": ("Altezza corpo", ("Altezza del corpo, dalla parte piatta alla "
+                        "spalla.")),
+        "neck_diameter": ("Diametro collo", "Collo sopra la spalla (linguetta e cordino)."),
+        "light_thickness": ("Spessore lucina", "Spessore costante della lucina (piatta)."),
+        "cap_height": ("Altezza disco filettato", "Disco filettato sopra il taglio."),
+        "light_clearance": ("Gioco lucina", "Gioco tra lucina e alloggio, per lato."),
+        "housing_wall": ("Parete alloggio", "Parete dell'alloggio."),
+        "housing_floor": ("Fondo alloggio", "Fondo dell'alloggio, sotto la parte piatta."),
+        "led_hole_clearance": ("Gioco foro LED", ("Gioco radiale del foro da cui esce il "
+                               "LED.")),
+        "base_thickness_cap": ("Base interna", ("Base piatta sotto il taglio che unisce "
+                               "alloggio, tappo e parete.")),
+        "thread_pitch": ("Passo filetto", "Passo del filetto."),
+        "thread_depth": ("Profondità filetto", "Profondità del filetto (fianchi a 45°)."),
+        "thread_root": ("Filetto alla base", "Larghezza del filetto alla base."),
+        "thread_tip": ("Filetto in cima", "Larghezza del filetto in cima."),
+        "thread_clearance": ("Gioco filetto", ("Gioco radiale tra filetto del tappo e del "
+                             "coperchio.")),
+        "lid_thickness": ("Piatto coperchio", "Spessore del piatto del coperchio."),
+        "lid_wall": ("Parete coperchio", "Parete della gonna del coperchio."),
+        "axial_clearance": ("Gioco assiale", ("Gioco tra gonna del coperchio e piano di "
+                            "taglio.")),
+        "neck_hole_diameter": ("Foro collo", ("Foro del coperchio per collo e cordino "
+                               "(prova 1: stretto apposta).")),
+        "lid_fillet": ("Raccordo coperchio", ("Raccordo sul bordo esterno del piatto (lato "
+                       "piano di stampa, contro l'elephant foot); 0 = nessuno.")),
+    },
+    section_titles={"cut": "Taglio", "light": "Lucina (misure)", "cap": "Tappo e alloggio",
+                    "thread": "Filetto", "lid": "Coperchio (uguale per tutte le palle)"},
+    add_cap=light_cap.add_light_cap,
+    preview=_screw_lid_preview,
+    make_lid=_screw_lid_lid,
+    picture=_screw_lid_picture,
+    lid_only=light_cap.LID_ONLY,
+    lid_shared=light_cap.LID_SHARED,
+)
+
+CAP_MODELS: dict[str, CapModel] = {m.key: m for m in (SCREW_LID,)}
+DEFAULT_CAP_MODEL = next(iter(CAP_MODELS))
+
+
+def model_of(cfg) -> CapModel:
+    """The model a parameter object belongs to."""
+    for m in CAP_MODELS.values():
+        if type(cfg) is m.config:
+            return m
+    raise TypeError(f"not a cap model's parameters: {type(cfg).__name__}")
+
+
+def _check(m: CapModel) -> None:
+    names = set(m.defaults())
+    toml = {n for _, keys in m.sections() for n in keys}
+    bad = (names ^ set(m.labels)) | (names ^ toml) | (set(m.lid_only + m.lid_shared) - names)
+    if bad:
+        raise RuntimeError(f"cap model {m.key}: parameters out of sync: {sorted(bad)}")
+    if m.make_lid is None and m.lid_params():
+        raise RuntimeError(f"cap model {m.key}: lid parameters but no lid")
+
+
+for _m in CAP_MODELS.values():
+    _check(_m)

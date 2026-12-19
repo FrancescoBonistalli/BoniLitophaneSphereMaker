@@ -15,6 +15,12 @@ choice or the tab under the pointer (use the arrows, the keyboard or a click).
 The **–** / **□** buttons on the right of *Tappo luce* and *Genera* reduce
 that section to its title row (it stays in its place, at the bottom; the
 tabs get the room) or expand it again; the choice is remembered.
+**Avanzate → Tappo luce** starts with **Modello**, the list of cap +
+light-housing models (for now one: *Lucina a batteria, coperchio a vite*);
+every model fits every ball and has its own measurements, shown under the
+list after a picture of the model (a section with the default measurements:
+ball, cap, light housing, the light, the lid lifted). The chosen model is
+saved with the settings.
 Uninstall: `./install.sh --uninstall`.
 
 The same from the command line:
@@ -50,6 +56,9 @@ cut away and from 55° it is backed by the cap's inner base (default
 `--lat-max 45` stays clear). Options (cut size, light measurements, clearances, thread):
 `uv run litho-cap --help`, `uv run litho-lid --help`; defaults in
 [`src/litho_sphere/cap_defaults.toml`](src/litho_sphere/cap_defaults.toml).
+This is the cap model `screw-lid`, the default; `--model KEY` on both
+commands picks another one (the list is in `--help`), each with its own
+options: `uv run litho-cap --model KEY --help`.
 
 The photo's top edge (cap side) doesn't end with a step: dark relief there
 rises as a ramp, at `--top-edge-angle` (default 30°) above horizontal when

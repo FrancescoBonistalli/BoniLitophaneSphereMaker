@@ -58,7 +58,9 @@ depend on the ball: `uv run litho-lid` makes it once, `output/lid.stl`, plate
 on the bed. If you change cut, thread or cap height for litho-cap, litho-cap
 prints the matching litho-lid command. Defaults in
 [`src/litho_sphere/cap_defaults.toml`](src/litho_sphere/cap_defaults.toml),
-options with `--help` on each command.
+options with `--help` on each command. This is the cap model `screw-lid`
+(the default); `--model KEY` picks another one, with its own options
+(models: `src/litho_sphere/cap_models.py`).
 
 ## Printing tips
 

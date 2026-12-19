@@ -7,8 +7,9 @@ brightness of each point follows the wall thickness the real mesh will have
 there (white = thin = bright), using the very same mapping as the mesh
 (`mapping.prepare_field`), so faces, crop, zoom, orientation and several
 photos match the STL.
-Above the cut the ball is gone and the lid is drawn instead; the band the
-cap's inner base covers is tinted.
+Above the cut the ball is gone and the cap model draws its parts there
+(cap_models.CapPreview: the screw lid, …); the band the cap's inner base
+covers is tinted.
 """
 
 from __future__ import annotations
@@ -18,10 +19,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image
 
+from litho_sphere.cap_models import CapPreview, model_of
 from litho_sphere.config import SphereConfig
-from litho_sphere.light_cap import CapConfig, CapGeometry
+from litho_sphere.light_cap import CapConfig
 from litho_sphere.mapping import prepare_field, relief_layout, smooth_layout
 
 PREVIEW_MAX_PX = 700  # the photo is shrunk to this for the preview (speed)
@@ -30,10 +32,6 @@ BACKGROUND = (38, 40, 46)
 WARM = np.array([255, 214, 150], dtype=np.float32)  # LED-lit PLA
 OUTLINE = (80, 170, 255)  # edge of the photo area
 COVERED = np.array([255, 140, 40], dtype=np.float32)  # photo behind the cap base
-LID = (215, 220, 228)
-LID_TOP = (238, 241, 246)
-LID_EDGE = (120, 125, 135)
-LID_UNDER = (176, 180, 188)  # underside of the lid, seen from below
 
 
 @dataclass
@@ -45,6 +43,7 @@ class PreviewInfo:
     base_lat: float | None = None  # latitude where the cap's inner base starts
     triangles: int = 0  # estimate for the ball STL
     warnings: list[str] = field(default_factory=list)
+    cap: CapPreview | None = None  # what the cap model draws, None without cap
 
 
 def shrink(brightness: np.ndarray, max_px: int = PREVIEW_MAX_PX) -> np.ndarray:
@@ -63,26 +62,18 @@ def estimate_triangles(cfg: SphereConfig) -> int:
     return 2 * (relief_layout(cfg).n_vertices + smooth_layout(cfg).n_vertices)
 
 
-def cap_geometry(cfg: SphereConfig, cap: CapConfig) -> CapGeometry:
-    """Cap geometry for a ball made with cfg (wall measured like litho-cap
-    would: the plain wall is base_thickness). ValueError if it doesn't fit."""
-    return CapGeometry.compute(cap, cfg.radius, cfg.radius - cfg.base_thickness)
-
-
-def analyse(cfg: SphereConfig, eff: SphereConfig, cap: CapConfig | None) -> PreviewInfo:
-    """Cut latitudes, triangle estimate and warnings (same rules as litho-cap)."""
+def analyse(cfg: SphereConfig, eff: SphereConfig, cap=None) -> PreviewInfo:
+    """Cut latitudes, triangle estimate and warnings (same rules as litho-cap).
+    `cap`: the parameters of a cap model (cap_models), None = no cap. The
+    plain wall is taken as base_thickness, like litho-cap would measure it."""
     info = PreviewInfo(eff, triangles=estimate_triangles(eff))
     if cap is None:
         return info
-    g = cap_geometry(cfg, cap)
+    cv = model_of(cap).preview(cap, cfg.radius, cfg.radius - cfg.base_thickness)
+    info.cap = cv
     lat = lambda z: math.degrees(math.asin(max(-1.0, min(1.0, z / cfg.radius))))  # noqa: E731
-    info.cut_lat, info.base_lat = lat(g.cut_z), lat(g.base_z)
-    # Same rule as litho-cap: the housing must clear the plain inner wall.
-    hd = math.hypot(cap.body_width / 2 + g.housing_ext, cap.light_thickness / 2 + g.housing_ext)
-    z = max(abs(g.floor_z), abs(g.base_z))
-    if g.inner_radius**2 - z**2 < (hd + 0.5) ** 2:
-        info.warnings.append("palla troppo piccola per la lucina: l'alloggio tocca la "
-                             "parete (il tappo darebbe errore)")
+    info.cut_lat, info.base_lat = lat(cv.cut_z), lat(cv.base_z)
+    info.warnings += cv.warnings
     if eff.lat_max > info.base_lat:
         msg = f"la foto arriva a {eff.lat_max:.0f}°: "
         if eff.lat_max > info.cut_lat:
@@ -121,8 +112,7 @@ class _Scene:
     info: PreviewInfo
     cfg: SphereConfig
     eff: SphereConfig
-    cap: CapConfig | None
-    g: CapGeometry | None
+    cap: CapPreview | None
     size: int
     scale: float
     cx: float
@@ -175,7 +165,7 @@ class PreviewRenderer:
         self._lut = _colour_lut()
 
     # ------------------------------------------------------------ caches
-    def _scene_for(self, brightness, cfg, cap: CapConfig | None, size: int) -> _Scene:
+    def _scene_for(self, brightness, cfg, cap, size: int) -> _Scene:
         multi = not isinstance(cfg, SphereConfig)
         photos = list(brightness) if multi else [brightness]
         key = (tuple(id(b) for b in photos), tuple(b.shape for b in photos),
@@ -187,10 +177,9 @@ class PreviewRenderer:
         field_, eff = prepare_field(small if multi else small[0], cfg)
         cfg = cfg[0] if multi else cfg  # ball settings: the same for every photo
         info = analyse(cfg, eff, cap)
-        g = cap_geometry(cfg, cap) if cap is not None else None
 
         R = cfg.radius
-        top_extra = (cap.cap_height + cap.lid_thickness + 2) if cap else 0.0
+        top_extra = info.cap.top_extra if info.cap else 0.0
         scale = size / (2 * R * 1.06 + top_extra)  # sphere + lid fit: px per mm
         cx, cy = size / 2, size / 2 + top_extra * scale / 2  # sphere centre
 
@@ -213,7 +202,7 @@ class PreviewRenderer:
             return np.rint(np.clip((cfg.max_thickness - t) / span, 0, 1) * 255).astype(np.uint8)
 
         t, on_photo = field_.sample(theta, phi)
-        sc = _Scene(key, info, cfg, eff, cap, g, size, scale, cx, cy, level(t), on_photo,
+        sc = _Scene(key, info, cfg, eff, info.cap, size, scale, cx, cy, level(t), on_photo,
                     (nr - 1) / lat_span, (nc - 1) / period, lon_start, period,
                     int(level(np.float64(cfg.base_thickness))))
         self._scene, self._view = sc, None
@@ -236,8 +225,8 @@ class PreviewRenderer:
         py = sx * r[1] + sy * u[1] + sz * d[1]
         pz = sx * r[2] + sy * u[2] + sz * d[2]
         hidden = np.zeros((size, size), dtype=bool)
-        if sc.g is not None:  # above the cut the ball is gone
-            cut = pz > sc.g.cut_z
+        if sc.cap is not None:  # above the cut the ball is gone
+            cut = pz > sc.cap.cut_z
             hidden[disc] = cut
             keep = ~cut
             px, py, pz, sz = px[keep], py[keep], pz[keep], sz[keep]
@@ -262,8 +251,8 @@ class PreviewRenderer:
         # Seen from below the lid is behind the ball: drawn first, the ball
         # covers it (from above it is in front: drawn after, in render).
         back = Image.new("RGB", (size, size), BACKGROUND)
-        if sc.g is not None and elev < 0:
-            _draw_lid(back, sc.g, sc.cap, sc.scale, sc.cx, sc.cy, elev)
+        if sc.cap is not None and elev < 0:
+            sc.cap.draw(back, sc.scale, sc.cx, sc.cy, elev)
         backdrop = np.asarray(back).reshape(-1, 3)
         self._view = _View(key, idx, phi0, band, row, shade_i, covered, hidden, visible,
                            backdrop)
@@ -274,7 +263,7 @@ class PreviewRenderer:
         self,
         brightness: np.ndarray | Sequence[np.ndarray],
         cfg: SphereConfig | Sequence[SphereConfig],
-        cap: CapConfig | None = None,
+        cap=None,
         size: int = 560,
         view_lon: float | None = None,
         view_elev: float = 0.0,
@@ -310,15 +299,15 @@ class PreviewRenderer:
             img[edge & v.visible] = OUTLINE
 
         out = Image.fromarray(img, "RGB")
-        if cap is not None and view_elev >= 0:
-            _draw_lid(out, sc.g, cap, sc.scale, sc.cx, sc.cy, view_elev)
+        if sc.cap is not None and view_elev >= 0:
+            sc.cap.draw(out, sc.scale, sc.cx, sc.cy, view_elev)
         return out, sc.info
 
 
 def render(
     brightness: np.ndarray | Sequence[np.ndarray],
     cfg: SphereConfig | Sequence[SphereConfig],
-    cap: CapConfig | None = None,
+    cap=None,
     size: int = 560,
     view_lon: float | None = None,
     view_elev: float = 0.0,
@@ -328,56 +317,13 @@ def render(
 
     `brightness` is the raw photo (rows, cols, [0, 1]); zoom, fit and tone
     are applied here like in the real pipeline. Several photos: a list of
-    arrays + the list of their configs (config.photo_configs). Raises ValueError for an
-    invalid config (as SphereConfig / CapGeometry would). For many frames
+    arrays + the list of their configs (config.photo_configs). `cap`: the
+    parameters of a cap model (cap_models; e.g. light_cap.CapConfig), None =
+    no cap. Raises ValueError for an invalid config (as SphereConfig / the
+    cap model would). For many frames
     (the GUI) keep a PreviewRenderer: it reuses the work between them.
     """
     return PreviewRenderer().render(brightness, cfg, cap, size, view_lon, view_elev, outline)
-
-
-def _draw_lid(img: Image.Image, g: CapGeometry, cap: CapConfig, scale: float,
-              cx: float, cy: float, view_elev: float) -> None:
-    """The screw lid (cylinder) on the cut, with the neck and the cord. From
-    above: top face with the neck hole; from below (view_elev < 0): the
-    underside, and the neck / cord behind the lid (the ball, drawn after,
-    covers what it hides)."""
-    draw = ImageDraw.Draw(img)
-    e = math.radians(view_elev)
-    rc = cap.cut_diameter / 2 * scale
-    k = max(abs(math.sin(e)), 0.004)  # ellipse flattening
-    below = view_elev < 0
-
-    def y_of(z: float) -> float:
-        return cy - z * math.cos(e) * scale
-
-    def ellipse(y: float, r: float, **kw) -> None:
-        draw.ellipse((cx - r, y - r * k, cx + r, y + r * k), **kw)
-
-    z0, z1 = g.cut_z + cap.axial_clearance, g.top_z + cap.lid_thickness
-    y0, y1 = y_of(z0), y_of(z1)
-    rn = cap.neck_diameter / 2 * scale
-    yn = y_of(g.top_z + 9)
-
-    def neck() -> None:  # the light's neck sticking out of the hole, and the cord (= hanger)
-        draw.rectangle((cx - rn, yn, cx + rn, y1), fill=(245, 245, 245), outline=LID_EDGE)
-        ellipse(yn, rn, fill=(250, 250, 250), outline=LID_EDGE)
-        top = max(4.0, yn - 4 * scale)
-        draw.line((cx, yn, cx, top), fill=(200, 60, 60), width=max(1, round(0.8 * scale)))
-
-    if below:
-        neck()
-        ellipse(y1, rc, fill=LID, outline=LID_EDGE)  # top face: only its rim shows
-    else:
-        ellipse(y0, rc, fill=LID, outline=LID_EDGE)
-    draw.rectangle((cx - rc, y1, cx + rc, y0), fill=LID)
-    draw.line((cx - rc, y1, cx - rc, y0), fill=LID_EDGE)
-    draw.line((cx + rc, y1, cx + rc, y0), fill=LID_EDGE)
-    if below:
-        ellipse(y0, rc, fill=LID_UNDER, outline=LID_EDGE)
-    else:
-        ellipse(y1, rc, fill=LID_TOP, outline=LID_EDGE)
-        ellipse(y1, cap.neck_hole_diameter / 2 * scale, fill=(70, 72, 80))
-        neck()
 
 
 def icon(size: int = 256) -> Image.Image:

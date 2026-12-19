@@ -100,7 +100,7 @@ Output format: binary **STL**.
 ## Open topics / roadmap
 
 - **Light fitting**: done as the `litho-cap` post-processing command (see
-  "Light cap" below); a full ball with the cap has not been test-printed yet.
+  "Light cap models" and "Light cap" below); a full ball with the cap has not been test-printed yet.
   Possible follow-ups: a `--light-cap` option in litho-sphere (skips the STL
   round trip, ~10 s of the ~20 s), lead-in chamfer on the thread. Background:
   `docs/light-fitting.md`. The lid hole + light cord are the hanger for now.
@@ -173,6 +173,14 @@ next to the slot in that place; "Applica lista originale" (`apply_original`,
 selected photo back to its settings in the active preset (slot's `saved`,
 follows the photo when moved; None = not in the preset), else the defaults.
 Symbol-only buttons get a hover name with `_tooltip` (floating, same popup).
+"Tappo luce" tab (`_cap_page`): "Modello" list of the cap models (combobox of
+titles, `cap_model()` / `set_cap_model(key)`), then the selected model's
+parameters: one frame + Param store per model (`cap_frames`, `cap_stores`),
+`cap_params` = the selected one's (`_show_cap_model`), the others keep their
+values; presets: [cap] `model = KEY` + that model's parameters (no model =
+default, an unknown one = ignored, listed); a non-default model counts as
+"⚙ avanzate modificate" — `test_cap_model_choice` (with the `ring_model`
+fixture of `tests/conftest.py`: a fake lidless second model).
 "Tappo luce" (`_cap_options`) and "Genera" are `_panel`s: "–" reduces one to
 its title row, "□" expands it; they always stay stacked in that order
 under the tabs (`_layout_panels`), so at the bottom; `collapsed` is
@@ -186,8 +194,8 @@ go to `~/.local/state/litho-sphere/ui.log`. "Interfaccia" zoom (`UI_SCALES` 75/1
 the preview below 100 %. It and the "Avanzate" checkbox (off on the first
 start) are remembered in `$XDG_CONFIG_HOME/litho-sphere/ui.json`
 (`load_ui_setting`/`save_ui_setting`; tests point XDG_CONFIG_HOME to tmp_path). `root.app` exposes the App for
-scripted checks (tests monkeypatch `Tk.mainloop`). New SphereConfig/CapConfig
-fields need a `Spec` / `_CAP_LABELS` entry.
+scripted checks (tests monkeypatch `Tk.mainloop`). New SphereConfig fields
+need a `Spec`; new cap model parameters a `labels` entry of their CapModel.
 
 Linux install: `./install.sh` (uv tool install --editable, system Python if it
 has tkinter else uv-managed) + `litho-ui --install-desktop --workdir <repo>`
@@ -195,9 +203,32 @@ has tkinter else uv-managed) + `litho-ui --install-desktop --workdir <repo>`
 `preview.icon`), `StartupWMClass=Litho-sphere` (Tk className). Uninstall:
 `./install.sh --uninstall`. Tests: `tests/test_ui.py`.
 
+## Light cap models (`cap_models.py`)
+
+The cap + light housing (+ lid) is a choice of models: `CAP_MODELS` (key ->
+`CapModel`), the first = default (`screw-lid`, the one below). A model has its
+own parameter dataclass + defaults toml (sections = GUI groups, inline
+comments = CLI help), Italian GUI `labels`/`section_titles`/`title`/`hint`,
+`add_cap(ball, cfg)` (-> object with ball, warnings, interference_mm3,
+summary), optional `make_lid(cfg)` -> `LidResult` (None = no lid; `lid_only` /
+`lid_shared` / `lid_file`), and `preview(cfg, radius, inner_radius)` ->
+`CapPreview` (cut_z, base_z, top_extra, `draw` of the parts above the cut,
+Italian warnings): preview.py only uses that; optional `picture(w, h, bg)`:
+static image under the GUI model list (screw-lid: `section_picture` = the
+y = 0 section of the manifold parts, default parameters, lid lifted `LIFT`,
+labels; ~0.3 s, so the GUI draws it only when the tab is shown,
+`_show_cap_picture`, cached per model and size — `test_cap_model_picture`) (`model_of(cfg)` finds the model
+from the parameter object). Models measure the ball on its mesh, so any model
+fits any ball. `litho-cap/litho-lid --model KEY` (options parsed in two
+passes: the model's own), GUI list in the "Tappo luce" tab, presets
+`[cap] model`. `_check` at import: labels, toml and dataclass in sync.
+Adding a model: geometry module (like light_cap.py) + toml + a CapModel entry
++ tests (watertight cap, CLI). Tests: `test_cap_models`,
+`test_cli_other_model`, `test_jobs_and_preview_other_model`.
+
 ## Light cap (`litho-cap`, `light_cap.py`)
 
-`uv run litho-cap ball.stl [--flip]` -> `ball_cap.stl`; `uv run litho-lid`
+Model `screw-lid` (default). `uv run litho-cap ball.stl [--flip]` -> `ball_cap.stl`; `uv run litho-lid`
 -> `output/lid.stl` (plate down). The lid doesn't depend on the ball (`_lid(cfg,
 cut_z)` / `make_lid`; test checks it equals the one add_light_cap screws on),
 so it is made once; `LID_ONLY` params are litho-lid options only, `LID_SHARED`
@@ -222,7 +253,8 @@ Full 0.1 mm ball: ~20 s (half is loading the STL), ~2.6 GB RAM.
 
 Parameters: `CapConfig` + `cap_defaults.toml` (kept in sync like SphereConfig;
 the toml inline comment of each key is the CLI help, options are generated from
-the dataclass fields). Tests: `tests/test_light_cap.py` (watertight, zero
+the dataclass fields); GUI labels and the preview drawing (`_draw_screw_lid`)
+are in its `SCREW_LID` entry of cap_models.py. Tests: `tests/test_light_cap.py` (watertight, zero
 interference, thread hand/phase, rejected inputs, CLI).
 
 ## Light cap prototype (`cad/`)

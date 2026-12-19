@@ -23,7 +23,7 @@ wall at a radius measured on the actual wall, so relief there is fine.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from importlib.resources import files
 
 import manifold3d as mf
@@ -363,6 +363,7 @@ class CapResult:
     geometry: CapGeometry
     interference_mm3: dict[str, float]
     warnings: list[str]
+    summary: list[str] = field(default_factory=list)  # report lines (litho-cap prints them)
 
 
 def add_light_cap(ball: trimesh.Trimesh, cfg: CapConfig | None = None) -> CapResult:
@@ -384,7 +385,15 @@ def add_light_cap(ball: trimesh.Trimesh, cfg: CapConfig | None = None) -> CapRes
         "lid/light": (p["lid"] ^ p["light"]).volume(),
         "light/cap": (p["light"] ^ cap_only).volume(),
     }
-    return CapResult(_to_trimesh(body), _to_trimesh(p["lid"]), g, interference, warnings)
+    summary = [
+        f"ball diameter {2 * g.radius:.2f} mm, wall {g.radius - g.inner_radius:.2f} mm",
+        (f"cut at z {g.cut_z:.2f} (diameter {cfg.cut_diameter:g}), cap top {g.top_z:.2f}, "
+         f"LED tip {g.led_tip_z:.2f} mm above the centre"),
+        (f"thread {2 * (g.cap_thread_root + cfg.thread_depth):.2f} mm, pocket margin "
+         f"{g.pocket_margin:.2f}, neck gap {g.neck_gap:.2f} mm"),
+    ]
+    return CapResult(_to_trimesh(body), _to_trimesh(p["lid"]), g, interference, warnings,
+                     summary)
 
 
 def make_lid(cfg: CapConfig | None = None) -> tuple[trimesh.Trimesh, float]:

@@ -2,7 +2,7 @@
 
 Left: live preview of the ball (photo + light cap, preview.py), redrawn on
 every parameter change. Right: photo (from photos/), parameters (defaults
-from defaults.toml / cap_defaults.toml), and Generate, which runs the same
+from defaults.toml / the cap model's toml, cap_models.py), and Generate, which runs the same
 commands as the CLI (litho-sphere, litho-cap, litho-lid) one after the other
 in a subprocess, with their output in the log. Files go to output/.
 
@@ -29,12 +29,12 @@ import subprocess
 import sys
 import threading
 import traceback
-from dataclasses import dataclass, fields, replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
+from litho_sphere.cap_models import CAP_MODELS, DEFAULT_CAP_MODEL, CapModel
 from litho_sphere.config import PHOTO_KEYS, SphereConfig, load_defaults, photo_configs
 from litho_sphere.decorations import DECORATIONS_DIR
-from litho_sphere.light_cap import CAP_DEFAULTS_FILE, LID_ONLY, LID_SHARED, CapConfig
 
 WM_CLASS = "litho-sphere"  # Tk window class: the menu entry matches "Litho-sphere"
 VIEW_LON, VIEW_ELEV = 0.0, 0.0  # start view: front face, at the equator height (deg)
@@ -45,6 +45,7 @@ UI_SCALES = (0.75, 1.0, 1.25)  # "Interfaccia" zoom choices (fonts, text width, 
 WHEEL_EVENTS = tuple(f"<{m}{e}>" for m in ("", "Shift-", "Alt-", "Shift-Alt-", "Control-")
                      for e in ("MouseWheel", "Button-4", "Button-5")) + ("<TouchpadScroll>",)
 WRAP = 520  # wrap width of the long texts on the right at 100 % (px)
+CAP_PICTURE_W, CAP_PICTURE_RATIO = 440, 0.6  # cap model picture at 100 % (px), height/width
 TOOLTIP_MS = 400  # pointer still on a symbol button this long: its name pops up
 TONE_KEYS = ("gamma", "contrast", "shadows", "invert")  # PHOTO_KEYS in the "Tono" box
 PRESETS_DIR = "presets"  # named settings, in the work folder
@@ -127,55 +128,6 @@ SPHERE_SECTIONS: list[tuple[str, list[Spec]]] = [
     ]),
 ]
 
-_CAP_LABELS = {
-    "cut_diameter": ("Diametro taglio (mm)", "Diametro del taglio in cima = diametro "
-                     "del coperchio."),
-    "led_diameter": ("Diametro LED", "Diametro del LED della lucina."),
-    "led_height": ("Sporgenza LED", "Quanto sporge il LED sotto la parte piatta."),
-    "flat_width": ("Larghezza parte piatta", "Larghezza della parte piatta intorno al LED."),
-    "taper_height": ("Altezza raccordo", "Altezza della parte che si allarga dalla parte "
-                     "piatta al corpo."),
-    "body_width": ("Larghezza corpo", "Larghezza massima del corpo della lucina."),
-    "body_height": ("Altezza corpo", "Altezza del corpo, dalla parte piatta alla spalla."),
-    "neck_diameter": ("Diametro collo", "Collo sopra la spalla (linguetta e cordino)."),
-    "light_thickness": ("Spessore lucina", "Spessore costante della lucina (piatta)."),
-    "cap_height": ("Altezza disco filettato", "Disco filettato sopra il taglio."),
-    "light_clearance": ("Gioco lucina", "Gioco tra lucina e alloggio, per lato."),
-    "housing_wall": ("Parete alloggio", "Parete dell'alloggio."),
-    "housing_floor": ("Fondo alloggio", "Fondo dell'alloggio, sotto la parte piatta."),
-    "led_hole_clearance": ("Gioco foro LED", "Gioco radiale del foro da cui esce il LED."),
-    "base_thickness_cap": ("Base interna", "Base piatta sotto il taglio che unisce "
-                           "alloggio, tappo e parete."),
-    "thread_pitch": ("Passo filetto", "Passo del filetto."),
-    "thread_depth": ("Profondità filetto", "Profondità del filetto (fianchi a 45°)."),
-    "thread_root": ("Filetto alla base", "Larghezza del filetto alla base."),
-    "thread_tip": ("Filetto in cima", "Larghezza del filetto in cima."),
-    "thread_clearance": ("Gioco filetto", "Gioco radiale tra filetto del tappo e del "
-                         "coperchio."),
-    "lid_thickness": ("Piatto coperchio", "Spessore del piatto del coperchio."),
-    "lid_wall": ("Parete coperchio", "Parete della gonna del coperchio."),
-    "axial_clearance": ("Gioco assiale", "Gioco tra gonna del coperchio e piano di taglio."),
-    "neck_hole_diameter": ("Foro collo", "Foro del coperchio per collo e cordino "
-                           "(prova 1: stretto apposta)."),
-    "lid_fillet": ("Raccordo coperchio", "Raccordo sul bordo esterno del piatto (lato "
-                   "piano di stampa, contro l'elephant foot); 0 = nessuno."),
-}
-_CAP_SECTION_TITLES = {"cut": "Taglio", "light": "Lucina (misure)", "cap": "Tappo e alloggio",
-                       "thread": "Filetto", "lid": "Coperchio (uguale per tutte le palle)"}
-
-
-def cap_sections() -> list[tuple[str, list[Spec]]]:
-    """CapConfig fields grouped like cap_defaults.toml."""
-    import tomllib
-
-    data = tomllib.loads(CAP_DEFAULTS_FILE.read_text(encoding="utf-8"))
-    out = []
-    for sec, keys in data.items():
-        specs = [Spec(k, *_CAP_LABELS[k], rng=(0, 60, 0.1)) for k in keys]
-        out.append((_CAP_SECTION_TITLES.get(sec, sec), specs))
-    return out
-
-
 # ---------------------------------------------------------------- commands
 def _py(module: str, func: str) -> list[str]:
     return [sys.executable, "-c", f"import sys; from {module} import {func}; sys.exit({func}())"]
@@ -216,11 +168,14 @@ def _photo_opts(per_photo: list[dict], defaults: dict) -> list[str]:
 
 
 def build_jobs(photo: Path | list[Path], name: str, sphere: dict, cap: dict | None,
-               flip: bool, out_dir: Path, per_photo: list[dict] | None = None) -> list[Job]:
+               flip: bool, out_dir: Path, per_photo: list[dict] | None = None,
+               cap_model: str = DEFAULT_CAP_MODEL) -> list[Job]:
     """The CLI commands Generate runs: ball, then (with the cap) cap and lid.
-    The lid goes to out_dir/lid.stl, or <name>_lid.stl if its parameters
-    differ from the defaults. Several photos: a list of paths + per_photo
-    (their own PHOTO_KEYS values; the sphere dict's ones are then unused)."""
+    `cap` = the parameters of the cap model `cap_model` (cap_models). The
+    lid (if the model has one) goes to out_dir/<model's lid_file, lid.stl>,
+    or <name>_<lid_file> if its parameters differ from the defaults. Several
+    photos: a list of paths + per_photo (their own PHOTO_KEYS values; the
+    sphere dict's ones are then unused)."""
     ball = out_dir / f"{name}.stl"
     defaults = load_defaults()
     if per_photo is None:
@@ -234,16 +189,21 @@ def build_jobs(photo: Path | list[Path], name: str, sphere: dict, cap: dict | No
                 + ["-o", str(ball)] + argv[n_photos:], ball)]
     if cap is None:
         return jobs
-    d = {f.name: getattr(CapConfig(), f.name) for f in fields(CapConfig)}
+    model = CAP_MODELS[cap_model]
+    d = model.defaults()
+    model_opt = [] if cap_model == DEFAULT_CAP_MODEL else ["--model", cap_model]
     capped = out_dir / f"{name}_cap.stl"
+    params = model.cap_params()
     jobs.append(Job("Tappo", _py("litho_sphere.cap_cli", "main")
-                    + [str(ball), "-o", str(capped)] + (["--flip"] if flip else [])
-                    + _opts({k: v for k, v in cap.items() if k not in LID_ONLY}, d), capped))
-    lid_vals = {k: v for k, v in cap.items() if k in LID_ONLY or k in LID_SHARED}
-    lid_opts = _opts(lid_vals, d)
-    lid = out_dir / ("lid.stl" if not lid_opts else f"{name}_lid.stl")
+                    + [str(ball), "-o", str(capped)] + (["--flip"] if flip else []) + model_opt
+                    + _opts({k: v for k, v in cap.items() if k in params}, d), capped))
+    if model.make_lid is None:
+        return jobs
+    params = model.lid_params()
+    lid_opts = _opts({k: v for k, v in cap.items() if k in params}, d)
+    lid = out_dir / (model.lid_file if not lid_opts else f"{name}_{model.lid_file}")
     jobs.append(Job("Coperchio", _py("litho_sphere.cap_cli", "lid_main")
-                    + ["-o", str(lid)] + lid_opts, lid))
+                    + ["-o", str(lid)] + model_opt + lid_opts, lid))
     return jobs
 
 
@@ -293,8 +253,9 @@ def _toml_value(v) -> str:
 
 def save_preset(path: Path, sphere: dict, cap: dict, options: dict,
                 photos: list[dict] | None = None) -> None:
-    """Write the settings as TOML: [sphere] / [cap] = SphereConfig / CapConfig
-    fields (all of them, so a preset doesn't change if the defaults do),
+    """Write the settings as TOML: [sphere] = SphereConfig fields, [cap] =
+    `model` (cap model key) + that model's parameters (all of them, so a
+    preset doesn't change if the defaults do),
     [options] = the GUI checkboxes. "Più foto" presets add, in order,
     [photo.1], [photo.2], … = each photo's PHOTO_KEYS + `file` (its name when
     saved, shown to tell which photos to add, in which order)."""
@@ -336,7 +297,7 @@ def run_gui(workdir: Path) -> None:
     from PIL import ImageTk
 
     from litho_sphere.image import load_grayscale, pan_room
-    from litho_sphere.preview import PreviewRenderer, icon, shrink
+    from litho_sphere.preview import BACKGROUND, PreviewRenderer, icon, shrink
 
     no_photo = np.ones((2, 2), dtype=np.float32)  # placeholder ball (same object: cached)
 
@@ -417,7 +378,7 @@ def run_gui(workdir: Path) -> None:
             self.out_dir = workdir / "output"
             self.presets_dir = workdir / PRESETS_DIR
             self.params: dict[str, Param] = {}
-            self.cap_params: dict[str, Param] = {}
+            self.cap_params: dict[str, Param] = {}  # of the selected cap model
             self._photo_cache: dict[Path, np.ndarray] = {}
             self._photo_px: dict[Path, tuple[int, int]] = {}  # full size (w, h)
             # "Più foto": [{"path": Path, "raw": {key: field content}, "sector": deg,
@@ -636,10 +597,9 @@ def run_gui(workdir: Path) -> None:
             page = ScrollFrame(nb)
             nb.add(page, text="Tappo luce")
             self.adv_pages.append(page)
-            cd = CapConfig()
-            for sec, specs in cap_sections():
-                self._section(page.inner, sec, specs,
-                              {s.name: getattr(cd, s.name) for s in specs}, self.cap_params)
+            self.cap_page = page
+            self._cap_page(page.inner)
+            nb.bind("<<NotebookTabChanged>>", lambda e: self._show_cap_picture(), add="+")
 
             # Sections under the tabs that can be reduced to one row (_panel).
             self.panels: dict[str, dict] = {}
@@ -696,11 +656,16 @@ def run_gui(workdir: Path) -> None:
             self._tkimg = None  # preview size may have changed: new Tk image
             self.ui_scale.set(f"{scale:.0%}")
             self.schedule_preview()
+            if getattr(self, "_built", False):
+                self._show_cap_picture()  # new size
             if save:
                 try:
                     save_ui_setting("ui_scale", scale)
                 except OSError as e:
                     self.status.set(f"Zoom interfaccia non salvato: {e}")
+
+        def ui_scale_value(self) -> float:
+            return float(self.ui_scale.get().rstrip("%") or 100) / 100
 
         def _pan_pad(self, parent, store: dict[str, Param], info: tk.StringVar) -> list:
             """Arrow buttons that move the photo inside its area (pan_x / pan_y
@@ -762,8 +727,8 @@ def run_gui(workdir: Path) -> None:
             self.close_info()
             pop = tk.Toplevel(self.root)
             pop.wm_overrideredirect(True)
-            scale = float(self.ui_scale.get().rstrip("%") or 100) / 100
-            lab = tk.Label(pop, text=text, justify="left", wraplength=round(WRAP * 0.75 * scale),
+            lab = tk.Label(pop, text=text, justify="left",
+                           wraplength=round(WRAP * 0.75 * self.ui_scale_value()),
                            background="#fffbe6", foreground="#222", relief="solid",
                            borderwidth=1, padx=8, pady=6, font="TkDefaultFont")
             lab.pack()
@@ -1181,15 +1146,85 @@ def run_gui(workdir: Path) -> None:
             """Several photos in use (the switch is on and there are >= 2)."""
             return self.multi.get() and len(self.slots) >= 2
 
+        def _cap_page(self, parent) -> None:
+            """"Tappo luce" tab: the cap model list, then the selected model's
+            parameters. Every model has its own (cap_stores), kept while
+            another model is shown."""
+            row = ttk.Frame(parent)
+            row.pack(fill="x", padx=6, pady=(6, 2))
+            ttk.Label(row, text="Modello").pack(side="left")
+            self.cap_model_var = tk.StringVar(value=CAP_MODELS[DEFAULT_CAP_MODEL].title)
+            ttk.Combobox(row, textvariable=self.cap_model_var, state="readonly",
+                         values=[m.title for m in CAP_MODELS.values()]).pack(
+                side="left", fill="x", expand=True, padx=4)
+            self._info(row, lambda: (
+                f"{self.cap_model().title}: {self.cap_model().hint}\n\nOgni modello di "
+                "tappo con alloggio luce va bene per qualsiasi palla e ha le sue misure, "
+                "qui sotto.")).pack(side="right")
+            # Static section of the model (CapModel.picture), drawn the first
+            # time it is seen (~0.3 s: not at startup).
+            self.cap_pic = ttk.Label(parent, anchor="center")
+            self.cap_pic.pack(fill="x", padx=6, pady=(2, 4))
+            self._cap_pics: dict[tuple[str, int], ImageTk.PhotoImage | None] = {}
+            self.cap_stores: dict[str, dict[str, Param]] = {}
+            self.cap_frames: dict[str, ttk.Frame] = {}
+            for key, m in CAP_MODELS.items():
+                frame, store, d = ttk.Frame(parent), {}, m.defaults()
+                for title, names in m.sections():
+                    specs = [Spec(n, *m.labels[n], rng=(0, 60, 0.1)) for n in names]
+                    self._section(frame, title, specs, d, store)
+                self.cap_stores[key], self.cap_frames[key] = store, frame
+            self.cap_model_var.trace_add("write", lambda *a: self._show_cap_model())
+            self._show_cap_model()
+
+        def cap_model(self) -> CapModel:
+            title = self.cap_model_var.get()
+            return next(m for m in CAP_MODELS.values() if m.title == title)
+
+        def set_cap_model(self, key: str) -> None:
+            self.cap_model_var.set(CAP_MODELS[key].title)
+
+        def _show_cap_model(self) -> None:
+            """Only the selected model's parameters in the tab (and in use)."""
+            key = self.cap_model().key
+            for k, frame in self.cap_frames.items():
+                if k != key:
+                    frame.pack_forget()
+            self.cap_frames[key].pack(fill="x")
+            self.cap_params = self.cap_stores[key]
+            self._show_cap_picture()
+            self.schedule_preview()
+            self.update_adv_note()
+
+        def _show_cap_picture(self) -> None:
+            """The selected model's picture, if the "Tappo luce" tab is shown."""
+            if self.notebook.select() != str(self.cap_page):
+                return
+            m = self.cap_model()
+            w = round(CAP_PICTURE_W * self.ui_scale_value())
+            key = (m.key, w)
+            if key not in self._cap_pics:
+                img = None if m.picture is None else m.picture(
+                    w, round(w * CAP_PICTURE_RATIO), BACKGROUND)
+                self._cap_pics[key] = img and ImageTk.PhotoImage(img)
+            pic = self._cap_pics[key]
+            self.cap_pic.configure(image=pic or "")
+            if pic is None:
+                self.cap_pic.pack_forget()
+            elif not self.cap_pic.winfo_manager():
+                self.cap_pic.pack(fill="x", padx=6, pady=(2, 4),
+                                  before=self.cap_frames[m.key])
+
         def _cap_options(self, parent) -> None:
             """The two cap checkboxes, always visible under the tabs (the cap
             measures are in the advanced "Tappo luce" tab)."""
             box = self._panel(parent, "cap", "Tappo luce")
             self.use_cap = tk.BooleanVar(value=True)
             self.flip = tk.BooleanVar(value=True)
-            hints = {"cap": "Taglia la cima della palla e aggiunge il tappo filettato con "
-                            "l'alloggio per la lucina; Genera fa anche il coperchio "
-                            "(misure nelle Avanzate, scheda «Tappo luce»).",
+            hints = {"cap": "Taglia la cima della palla e aggiunge il tappo con l'alloggio "
+                            "per la lucina; Genera fa anche il coperchio, se il modello ne "
+                            "ha uno (modello e misure nelle Avanzate, scheda «Tappo "
+                            "luce»).",
                      "flip": "Salva la palla con il tappo in basso, già orientata per la "
                              "stampa (tappo appoggiato sul piatto)."}
             cap = ttk.Checkbutton(box, text="Aggiungi il tappo (+ coperchio)",
@@ -1280,6 +1315,8 @@ def run_gui(workdir: Path) -> None:
                         out.append(p.spec.label)
                 except ValueError:
                     out.append(p.spec.label)
+            if self.cap_model().key != DEFAULT_CAP_MODEL:
+                out.append("Modello tappo")
             if self.multi.get():
                 out.append("Più foto")
             return out
@@ -1458,10 +1495,12 @@ def run_gui(workdir: Path) -> None:
                 return None
             return {k: p.get() for k, p in self.cap_params.items()}
 
-        def configs(self) -> tuple[SphereConfig, CapConfig | None]:
-            """Shared ball config + cap (several photos: see photo_cfgs)."""
+        def configs(self) -> tuple[SphereConfig, object | None]:
+            """Shared ball config + the cap model's parameters, None without
+            cap (several photos: see photo_cfgs)."""
             cap = self.cap_values()
-            return SphereConfig(**self.sphere_values()), (CapConfig(**cap) if cap else None)
+            return (SphereConfig(**self.sphere_values()),
+                    self.cap_model().config(**cap) if cap else None)
 
         def photo_cfgs(self, cfg: SphereConfig) -> list[SphereConfig]:
             return photo_configs(cfg, self.slot_values())
@@ -1519,9 +1558,10 @@ def run_gui(workdir: Path) -> None:
         def save_preset(self) -> None:
             try:
                 sphere = self.sphere_values()
+                model = self.cap_model()
                 cap = {k: p.get() for k, p in self.cap_params.items()}
                 SphereConfig(**sphere)
-                CapConfig(**cap)
+                model.config(**cap)
                 photos = None
                 if self.multi.get():  # + each photo's own settings, in order
                     if not self.slots:
@@ -1548,7 +1588,7 @@ def run_gui(workdir: Path) -> None:
                     "Sovrascrivere?", f"Le impostazioni «{path.stem}» esistono già: "
                     "sostituirle con quelle attuali?"):
                 return
-            save_preset(path, sphere, cap, self.options(), photos)
+            save_preset(path, sphere, {"model": model.key, **cap}, self.options(), photos)
             self.preset_var.set(path.stem)
             self.refresh_presets()
             for sl, ph in zip(self.slots, photos or []):
@@ -1565,10 +1605,16 @@ def run_gui(workdir: Path) -> None:
                 messagebox.showerror("Impostazioni", str(e))
                 return
             unknown = []
-            for sec, store in (("sphere", self.params), ("cap", self.cap_params)):
+            cap = dict(data["cap"])
+            key = cap.pop("model", DEFAULT_CAP_MODEL)  # no model: saved before there were more
+            if key not in CAP_MODELS:  # e.g. saved by a newer version
+                unknown.append(f"modello tappo «{key}» e le sue misure")
+                key, cap = DEFAULT_CAP_MODEL, {}
+            self.set_cap_model(key)
+            for values, store in ((data["sphere"], self.params), (cap, self.cap_params)):
                 for p in store.values():  # missing keys: default value
                     p.reset()
-                for k, v in data[sec].items():
+                for k, v in values.items():
                     if k in store:
                         store[k].var.set(v if store[k].spec.kind == "bool" else Param.fmt(v))
                     else:
@@ -1731,7 +1777,7 @@ def run_gui(workdir: Path) -> None:
                 messagebox.showerror("Nome file", "Il nome non può contenere «/».")
                 return
             jobs = build_jobs(photo, name, sphere, cap, self.flip.get(), self.out_dir,
-                              per_photo)
+                              per_photo, self.cap_model().key)
             exist = [j.output.name for j in jobs if j.output.exists() and j.title != "Coperchio"]
             if exist and not messagebox.askyesno(
                     "Sovrascrivere?", "Esistono già in output/:\n" + "\n".join(exist)

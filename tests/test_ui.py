@@ -7,11 +7,18 @@ import numpy as np
 import pytest
 
 from litho_sphere import SphereConfig
+from litho_sphere.cap_models import LID_TOP
 from litho_sphere.config import load_defaults
 from litho_sphere.light_cap import CapConfig
-from litho_sphere.preview import BACKGROUND, LID_TOP, PreviewRenderer, analyse, icon, render
-from litho_sphere.ui import (build_jobs, list_photos, list_presets, load_preset, preset_path,
-                             save_preset)
+from litho_sphere.preview import BACKGROUND, PreviewRenderer, analyse, icon, render
+from litho_sphere.ui import (
+    build_jobs,
+    list_photos,
+    list_presets,
+    load_preset,
+    preset_path,
+    save_preset,
+)
 
 
 def test_preview_orientation_and_cap():
@@ -103,6 +110,33 @@ def test_jobs_run(tmp_path):
         r = subprocess.run(job.argv, capture_output=True, text=True, cwd=tmp_path)
         assert r.returncode == 0, r.stdout + r.stderr
         assert job.output.is_file()
+
+
+def test_cap_model_picture():
+    """Static section of the screw-lid model: ball + cap, light, lifted lid."""
+    from litho_sphere.cap_models import LID, SCREW_LID
+
+    img = SCREW_LID.picture(300, 180, BACKGROUND)
+    a = np.asarray(img)
+    assert img.size == (300, 180)
+    for colour in (LID, (226, 186, 120), (120, 124, 134)):  # lid, ball + cap, light
+        assert np.all(a == colour, axis=-1).sum() > 100, colour
+
+
+def test_jobs_and_preview_other_model(tmp_path, ring_model):
+    """Another cap model: litho-cap gets --model and its options; no lid job
+    for a model without a lid; the preview cuts where the model says."""
+    from conftest import RingConfig
+
+    defaults = load_defaults()
+    jobs = build_jobs(Path("p.jpg"), "x", dict(defaults), {"ring_height": 5.0}, True,
+                      tmp_path, cap_model="ring")
+    assert [j.title for j in jobs] == ["Palla", "Tappo"]
+    assert jobs[1].argv[-5:] == ["--flip", "--model", "ring", "--ring-height", "5"]
+    cfg = SphereConfig(lat_max=30)
+    _, info = render(np.ones((40, 80), dtype=np.float32), cfg, RingConfig(10.0), size=120)
+    assert info.cut_lat == pytest.approx(np.degrees(np.arcsin(30 / 40)))
+    assert info.warnings == []
 
 
 def test_presets_roundtrip(tmp_path):
@@ -345,6 +379,73 @@ def test_collapsible_panels(tmp_path, monkeypatch):
     monkeypatch.setattr(tk.Tk, "mainloop", mainloop_again)
     ui.run_gui(tmp_path)
     assert seen["restart"] == [("cap", *open_), ("gen", *small)]
+
+
+def test_cap_model_choice(tmp_path, monkeypatch, ring_model):
+    """"Tappo luce" tab: a list of cap models, each with its own parameters
+    (only the selected one's shown and used); presets keep the model; old
+    presets (no model) load the default one."""
+    tk = pytest.importorskip("tkinter")
+    from tkinter import simpledialog as ui_simpledialog
+
+    from conftest import RingConfig
+
+    from litho_sphere import ui
+    from litho_sphere.cap_models import SCREW_LID
+
+    seen = {}
+
+    def shown(app):
+        return {k for k, f in app.cap_frames.items() if f.winfo_manager()}
+
+    def mainloop(self, n=0):
+        app = self.app
+        seen["start"] = (app.cap_model().key, shown(app), app.adv_note.get())
+        seen["no_pic"] = not app._cap_pics  # only drawn once the tab is seen
+        app.advanced.set(True)
+        app.show_advanced(save=False)
+        app.notebook.select(app.cap_page)
+        app.root.update()
+        seen["pic"] = (bool(str(app.cap_pic["image"])), app.cap_pic.winfo_manager())
+        app.cap_params["cut_diameter"].var.set("42")
+        app.cap_model_var.set("Anello (prova)")  # as the list does
+        app.cap_params["ring_height"].var.set("5")
+        app.update_preview()
+        seen["ring_pic"] = (str(app.cap_pic["image"]), app.cap_pic.winfo_manager())
+        seen["ring"] = (shown(app), set(app.cap_params), app.configs()[1], app.warn.get(),
+                        app.advanced_changed())
+        monkeypatch.setattr(ui_simpledialog, "askstring", lambda *a, **k: "anello")
+        app.save_preset()
+        app.set_cap_model("screw-lid")
+        seen["kept"] = app.cap_params["cut_diameter"].var.get()  # its own values stay
+        app.load_preset("anello")
+        seen["loaded"] = (app.cap_model().key, app.cap_params["ring_height"].var.get())
+        (tmp_path / "presets" / "vecchio.toml").write_text("[cap]\ncut_diameter = 44.0\n")
+        app.load_preset("vecchio")
+        seen["old"] = (app.cap_model().key, app.cap_params["cut_diameter"].var.get())
+        (tmp_path / "presets" / "futuro.toml").write_text('[cap]\nmodel = "x"\nfoo = 1\n')
+        app.load_preset("futuro")
+        seen["future"] = (app.cap_model().key, app.status.get())
+        self.destroy()
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setattr(tk.Tk, "mainloop", mainloop)
+    try:
+        ui.run_gui(tmp_path)
+    except tk.TclError as e:
+        pytest.skip(f"no usable display: {e}")
+    assert seen["start"] == ("screw-lid", {"screw-lid"}, "")
+    assert seen["no_pic"] and seen["pic"] == (True, "pack")
+    assert seen["ring_pic"] == ("", "")  # a model without a picture: none
+    frames, params, cap, warn, changed = seen["ring"]
+    assert frames == {"ring"} and params == {"ring_height"} and cap == RingConfig(5.0)
+    assert warn == "" and "Modello tappo" in changed and "Altezza anello" in changed
+    text = (tmp_path / "presets" / "anello.toml").read_text()
+    assert '[cap]\nmodel = "ring"\nring_height = 5.0\n' in text
+    assert seen["kept"] == "42"
+    assert seen["loaded"] == ("ring", "5")
+    assert seen["old"] == ("screw-lid", "44")
+    assert seen["future"][0] == SCREW_LID.key and "modello tappo «x»" in seen["future"][1]
 
 
 def test_info_popups(tmp_path, monkeypatch):

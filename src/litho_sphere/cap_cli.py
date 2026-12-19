@@ -1,8 +1,11 @@
 """Command lines for the light cap.
 
-`litho-cap ball.stl` -> ball_cap.stl (ball cut + threaded cap + housing).
-`litho-lid`          -> output/lid.stl (the screw lid; the same for every ball,
+`litho-cap ball.stl` -> ball_cap.stl (ball cut + cap + light housing).
+`litho-lid`          -> output/lid.stl (the lid; the same for every ball,
                         make it once).
+`--model KEY` picks the cap model (cap_models.CAP_MODELS, default the first:
+the threaded cap + screw lid of light_cap.py); each model has its own options
+(`litho-cap --model KEY --help`).
 """
 
 from __future__ import annotations
@@ -18,46 +21,61 @@ from pathlib import Path  # noqa: E402
 
 import trimesh  # noqa: E402
 
+from litho_sphere.cap_models import CAP_MODELS, DEFAULT_CAP_MODEL, CapModel  # noqa: E402
 from litho_sphere.cli import _Timer  # noqa: E402
 from litho_sphere.export import check_mesh, export_stl  # noqa: E402
-from litho_sphere.light_cap import (  # noqa: E402
-    LID_ONLY,
-    LID_SHARED,
-    CapConfig,
-    add_light_cap,
-    cap_help,
-    flip_for_printing,
-    make_lid,
-)
+from litho_sphere.light_cap import flip_for_printing  # noqa: E402
 
-LID_DEFAULT = Path("output") / "lid.stl"
+OUTPUT_DIR = Path("output")
 
 
 def _opt(name: str) -> str:
     return "--" + name.replace("_", "-")
 
 
-def _add_params(p: argparse.ArgumentParser, names: list[str], title: str) -> None:
+def _model(prog: str, argv: list[str] | None) -> CapModel:
+    """The --model of the command line (read first: the options depend on it)."""
+    p = argparse.ArgumentParser(prog=prog, add_help=False)
+    p.add_argument("--model", choices=list(CAP_MODELS), default=DEFAULT_CAP_MODEL)
+    return CAP_MODELS[p.parse_known_args(argv)[0].model]
+
+
+def _add_model(p: argparse.ArgumentParser, model: CapModel) -> None:
+    p.add_argument("--model", choices=list(CAP_MODELS), default=model.key,
+                   help="cap model (its options are listed below; see them with "
+                        "--model KEY --help): " + "; ".join(
+                            f"{m.key} = {m.about}" for m in CAP_MODELS.values()))
+
+
+def _add_params(p: argparse.ArgumentParser, model: CapModel, names: list[str],
+                title: str) -> None:
     g = p.add_argument_group(title)
-    helps, d = cap_help(), CapConfig()
+    helps, d = model.help(), model.defaults()
     for n in names:
-        g.add_argument(_opt(n), type=float, default=getattr(d, n), help=helps.get(n))
+        g.add_argument(_opt(n), type=float, default=d[n], help=helps.get(n))
 
 
-def _config(args: argparse.Namespace) -> CapConfig:
-    """CapConfig from the parsed options (parameters without an option keep the default)."""
-    return CapConfig(**{f.name: getattr(args, f.name) for f in fields(CapConfig)
-                        if hasattr(args, f.name)})
+def _config(model: CapModel, args: argparse.Namespace):
+    """The model's parameters from the parsed options (parameters without an
+    option keep the default)."""
+    return model.config(**{f.name: getattr(args, f.name) for f in fields(model.config)
+                           if hasattr(args, f.name)})
+
+
+def _model_opt(model: CapModel) -> str:
+    return "" if model.key == DEFAULT_CAP_MODEL else f" --model {model.key}"
 
 
 # ---------------------------------------------------------------- litho-cap
-def build_parser() -> argparse.ArgumentParser:
+def build_parser(model: CapModel | None = None) -> argparse.ArgumentParser:
+    model = model or CAP_MODELS[DEFAULT_CAP_MODEL]
     p = argparse.ArgumentParser(
         prog="litho-cap",
-        description="Cut the top of a litho-sphere ball and add an integral threaded "
-                    "cap with a housing for a battery LED light. The screw lid is the "
-                    "same for every ball: make it once with litho-lid. Defaults come "
-                    "from src/litho_sphere/cap_defaults.toml.",
+        description="Cut the top of a litho-sphere ball and add a cap with a housing "
+                    "for a light (cap model: --model). A separate lid, if the model has "
+                    "one, is the same for every ball: make it once with litho-lid. "
+                    f"Defaults of {model.key} come from src/litho_sphere/"
+                    f"{model.defaults_file.name}.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     p.add_argument("ball", type=Path, help="ball STL made by litho-sphere")
@@ -65,15 +83,16 @@ def build_parser() -> argparse.ArgumentParser:
                    help="ball with cap (default: <ball>_cap.stl next to the input)")
     p.add_argument("--flip", action="store_true",
                    help="write it upside down, resting on z = 0 (print orientation)")
-    _add_params(p, [f.name for f in fields(CapConfig) if f.name not in LID_ONLY],
-                "cap parameters (mm)")
+    _add_model(p, model)
+    _add_params(p, model, model.cap_params(), f"{model.key} cap parameters (mm)")
     return p
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    model = _model("litho-cap", argv)
+    args = build_parser(model).parse_args(argv)
     try:
-        cfg = _config(args)
+        cfg = _config(model, args)
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
@@ -86,16 +105,13 @@ def main(argv: list[str] | None = None) -> int:
     ball = trimesh.load(args.ball, force="mesh")
     print(f"Ball    {args.ball}: {len(ball.faces):,} triangles{timer.lap()}")
     try:
-        res = add_light_cap(ball, cfg)
+        res = model.add_cap(ball, cfg)
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
-    g = res.geometry
-    print(f"        diameter {2 * g.radius:.2f} mm, wall {g.radius - g.inner_radius:.2f} mm")
-    print(f"Cap     cut at z {g.cut_z:.2f} (diameter {cfg.cut_diameter:g}), cap top "
-          f"{g.top_z:.2f}, LED tip {g.led_tip_z:.2f} mm above the centre")
-    print(f"        thread {2 * (g.cap_thread_root + cfg.thread_depth):.2f} mm, "
-          f"pocket margin {g.pocket_margin:.2f}, neck gap {g.neck_gap:.2f} mm{timer.lap()}")
+    print(f"Cap     model {model.key}")
+    for i, line in enumerate(res.summary):
+        print(f"        {line}" + (timer.lap() if i == len(res.summary) - 1 else ""))
     sys.stdout.flush()
     for w in res.warnings:
         print(f"warning: {w}", file=sys.stderr, flush=True)
@@ -116,50 +132,59 @@ def main(argv: list[str] | None = None) -> int:
     print(f"\n{status} - total time {time.perf_counter() - _T_START:.1f} s")
     if not args.flip:
         print("Print it upside down (cap on the bed), or use --flip.")
-    d = CapConfig()
-    changed = [f"{_opt(n)} {getattr(cfg, n):g}" for n in LID_SHARED
-               if getattr(cfg, n) != getattr(d, n)]
-    print("Lid: " + (f"needs `uv run litho-lid {' '.join(changed)}` (cap parameters "
-                     "changed)" if changed else
-                     f"the standard one ({LID_DEFAULT}, `uv run litho-lid` if missing)"))
+    if model.make_lid is not None:
+        d = model.defaults()
+        changed = [f"{_opt(n)} {getattr(cfg, n):g}" for n in model.lid_shared
+                   if getattr(cfg, n) != d[n]]
+        cmd = f"uv run litho-lid{_model_opt(model)}"
+        print("Lid: " + (f"needs `{cmd} {' '.join(changed)}` (cap parameters changed)"
+                         if changed else f"the standard one ({OUTPUT_DIR / model.lid_file}, "
+                         f"`{cmd}` if missing)"))
     return 0 if ok else 1
 
 
 # ---------------------------------------------------------------- litho-lid
-def build_lid_parser() -> argparse.ArgumentParser:
+def build_lid_parser(model: CapModel | None = None) -> argparse.ArgumentParser:
+    model = model or CAP_MODELS[DEFAULT_CAP_MODEL]
     p = argparse.ArgumentParser(
         prog="litho-lid",
-        description="Make the screw lid of the light cap, plate on the bed (print "
-                    "orientation). It does not depend on the ball: one lid fits every "
-                    "ball made by litho-cap with the same cap parameters (cut, thread, "
-                    "cap height, lid wall, axial clearance).",
+        description="Make the separate lid of a light cap model, plate on the bed "
+                    "(print orientation). It does not depend on the ball: one lid fits "
+                    "every ball made by litho-cap with the same model and the same "
+                    "shared parameters (screw-lid: cut, thread, cap height, lid wall, "
+                    "axial clearance, neck).",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    p.add_argument("-o", "--output", type=Path, default=LID_DEFAULT, help="lid STL")
-    _add_params(p, [n for n in (f.name for f in fields(CapConfig))
-                    if n in LID_ONLY or n in LID_SHARED], "lid parameters (mm)")
+    p.add_argument("-o", "--output", type=Path, default=OUTPUT_DIR / model.lid_file,
+                   help="lid STL")
+    _add_model(p, model)
+    _add_params(p, model, model.lid_params(), f"{model.key} lid parameters (mm)")
     return p
 
 
 def lid_main(argv: list[str] | None = None) -> int:
-    args = build_lid_parser().parse_args(argv)
+    model = _model("litho-lid", argv)
+    args = build_lid_parser(model).parse_args(argv)
+    if model.make_lid is None:
+        print(f"error: cap model {model.key} has no separate lid", file=sys.stderr)
+        return 2
     try:
-        cfg = _config(args)
+        cfg = _config(model, args)
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
-    lid, neck_mm3 = make_lid(cfg)
-    rep = check_mesh(lid)
-    export_stl(lid, args.output)
+    res = model.make_lid(cfg)
+    rep = check_mesh(res.lid)
+    export_stl(res.lid, args.output)
     state = "watertight, OK to print" if rep.printable else "NOT watertight/consistent"
     print(f"Lid     {args.output} ({rep.faces:,} triangles, {rep.volume_mm3 / 1000:.2f} cm3, "
-          f"{state})")
-    print(f"        diameter {cfg.cut_diameter:g}, neck hole {cfg.neck_hole_diameter:g} "
-          f"(neck {cfg.neck_diameter:g}: gap "
-          f"{(cfg.neck_hole_diameter - cfg.neck_diameter) / 2:.2f} mm per side), "
-          f"interference with the neck: " + (f"{neck_mm3:.2f} mm3" if neck_mm3 > 1e-3
-                                              else "none"))
-    ok = rep.printable and neck_mm3 <= 1e-3
+          f"{state}), model {model.key}")
+    for line in res.summary:
+        print(f"        {line}")
+    bad = {k: v for k, v in res.interference_mm3.items() if v > 1e-3}
+    print("        interference: " + (", ".join(f"{k} {v:.2f} mm3" for k, v in bad.items())
+                                     if bad else "none"))
+    ok = rep.printable and not bad
     print(f"\n{'Done' if ok else 'Finished WITH ERRORS'} - total time "
           f"{time.perf_counter() - _T_START:.1f} s (plate on the bed, ready to print)")
     return 0 if ok else 1
