@@ -173,6 +173,13 @@ next to the slot in that place; "Applica lista originale" (`apply_original`,
 selected photo back to its settings in the active preset (slot's `saved`,
 follows the photo when moved; None = not in the preset), else the defaults.
 Symbol-only buttons get a hover name with `_tooltip` (floating, same popup).
+"Tappo luce" (`_cap_options`) and "Genera" are `_panel`s: "–" reduces one to
+its title row, "□" expands it; they always stay stacked in that order
+under the tabs (`_layout_panels`), so at the bottom; `collapsed` is
+remembered in ui.json — `test_collapsible_panels`.
+Startup: `run_gui` turns off X input methods (`tk useinputmethods 0`;
+`LITHO_XIM=1` keeps them): with ibus Tk spent ~40 ms per widget window
+(seconds to open the window).
 Started from the menu, stdout/err
 go to `~/.local/state/litho-sphere/ui.log`. "Interfaccia" zoom (`UI_SCALES` 75/100/125 %,
 `set_ui_scale`): scales the Tk named fonts + the log font, wrap widths, and

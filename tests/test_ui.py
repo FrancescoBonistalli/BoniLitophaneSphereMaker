@@ -1,3 +1,4 @@
+import itertools
 import os
 import subprocess
 from pathlib import Path
@@ -291,6 +292,59 @@ def test_wheel_does_not_change_values(tmp_path, monkeypatch):
         pytest.skip(f"no usable display: {e}")
     before, after = seen["values"]
     assert after == before and seen["scrolled"]
+
+
+def test_collapsible_panels(tmp_path, monkeypatch):
+    """"Tappo luce" and "Genera" reduce to their title row ("–") and expand
+    again ("□"), always stacked in that order at the bottom; remembered."""
+    tk = pytest.importorskip("tkinter")
+
+    from litho_sphere import ui
+
+    seen = {}
+
+    def layout(app):
+        """(key, shown body, – disabled, □ disabled) top to bottom; the panels
+        are packed right after the tabs, which take the free room."""
+        app.root.update_idletasks()
+        slaves = app.notebook.master.pack_slaves()
+        frames = [p["frame"] for p in app.panels.values()]
+        assert slaves[slaves.index(app.notebook) + 1:] == frames
+        assert all(f.winfo_y() < g.winfo_y() for f, g in itertools.pairwise(frames))
+        return [(k, p["body"].winfo_manager() == "pack", p["min"].instate(["disabled"]),
+                 p["max"].instate(["disabled"])) for k, p in app.panels.items()]
+
+    def mainloop(self, n=0):
+        app = self.app
+        seen["start"] = layout(app)
+        app.panels["cap"]["min"].invoke()
+        seen["cap"] = layout(app)
+        app.panels["gen"]["min"].invoke()
+        seen["both"] = layout(app)
+        app.panels["cap"]["max"].invoke()
+        seen["gen"] = layout(app)
+        self.destroy()
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setattr(tk.Tk, "mainloop", mainloop)
+    try:
+        ui.run_gui(tmp_path)
+    except tk.TclError as e:
+        pytest.skip(f"no usable display: {e}")
+    open_, small = (True, False, True), (False, True, False)
+    assert seen["start"] == [("cap", *open_), ("gen", *open_)]
+    assert seen["cap"] == [("cap", *small), ("gen", *open_)]  # still above Genera
+    assert seen["both"] == [("cap", *small), ("gen", *small)]
+    assert seen["gen"] == [("cap", *open_), ("gen", *small)]
+    assert ui.load_ui_setting("collapsed", None) == ["gen"]
+
+    def mainloop_again(self):  # next start: still reduced
+        seen["restart"] = layout(self.app)
+        self.destroy()
+
+    monkeypatch.setattr(tk.Tk, "mainloop", mainloop_again)
+    ui.run_gui(tmp_path)
+    assert seen["restart"] == [("cap", *open_), ("gen", *small)]
 
 
 def test_info_popups(tmp_path, monkeypatch):

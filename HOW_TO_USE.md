@@ -12,6 +12,9 @@ another ball (the photo is not part of it). Different photos around the
 same ball: **Avanzate → Più foto** (see "Different photos" below). The
 mouse wheel only scrolls the panel: it never changes a number, a drop-down
 choice or the tab under the pointer (use the arrows, the keyboard or a click).
+The **–** / **□** buttons on the right of *Tappo luce* and *Genera* reduce
+that section to its title row (it stays in its place, at the bottom; the
+tabs get the room) or expand it again; the choice is remembered.
 Uninstall: `./install.sh --uninstall`.
 
 The same from the command line:

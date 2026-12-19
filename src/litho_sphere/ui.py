@@ -641,11 +641,14 @@ def run_gui(workdir: Path) -> None:
                 self._section(page.inner, sec, specs,
                               {s.name: getattr(cd, s.name) for s in specs}, self.cap_params)
 
+            # Sections under the tabs that can be reduced to one row (_panel).
+            self.panels: dict[str, dict] = {}
+            saved = load_ui_setting("collapsed", [])
+            self.collapsed: set[str] = set(saved) if isinstance(saved, list) else set()
             self._cap_options(right)
 
             # Generate.
-            gen = ttk.LabelFrame(right, text="Genera", padding=6)
-            gen.pack(fill="x", pady=(6, 0))
+            gen = self._panel(right, "gen", "Genera", padding=(0, 2, 0, 0))
             ttk.Label(gen, text="Nome file").grid(row=0, column=0, sticky="w")
             self.name_var = tk.StringVar()
             ttk.Entry(gen, textvariable=self.name_var).grid(row=0, column=1, sticky="ew",
@@ -676,6 +679,8 @@ def run_gui(workdir: Path) -> None:
             self.log.configure(yscrollcommand=sb.set)
             self.log.pack(side="left", fill="both", expand=True)
             sb.pack(side="right", fill="y")
+            self.collapsed &= set(self.panels)
+            self._layout_panels()
             self._built = True
             self.show_advanced(save=False)
 
@@ -1179,8 +1184,7 @@ def run_gui(workdir: Path) -> None:
         def _cap_options(self, parent) -> None:
             """The two cap checkboxes, always visible under the tabs (the cap
             measures are in the advanced "Tappo luce" tab)."""
-            box = ttk.LabelFrame(parent, text="Tappo luce", padding=(6, 2))
-            box.pack(fill="x", pady=(0, 6))
+            box = self._panel(parent, "cap", "Tappo luce")
             self.use_cap = tk.BooleanVar(value=True)
             self.flip = tk.BooleanVar(value=True)
             hints = {"cap": "Taglia la cima della palla e aggiunge il tappo filettato con "
@@ -1201,6 +1205,55 @@ def run_gui(workdir: Path) -> None:
                 self.schedule_preview()
 
             self.use_cap.trace_add("write", cap_toggled)
+
+        def _panel(self, parent, key: str, title: str, padding=0) -> ttk.Frame:
+            """Section under the tabs with a title row: "–" reduces it to that
+            row, "□" expands it again. The sections stay stacked at the bottom
+            of the window in their order, reduced or not (the tabs get the room
+            freed). Returns the frame for its contents; _layout_panels() packs."""
+            frame = ttk.Frame(parent, relief="groove", borderwidth=2, padding=(6, 0, 6, 4))
+            head = ttk.Frame(frame)
+            head.pack(fill="x")
+            ttk.Label(head, text=title).pack(side="left", pady=(2, 0))
+            mx = ttk.Button(head, text="□", style="Toolbutton",
+                            command=lambda: self.collapse(key, False))
+            mn = ttk.Button(head, text="–", style="Toolbutton",
+                            command=lambda: self.collapse(key, True))
+            mx.pack(side="right")
+            mn.pack(side="right")
+            self._tooltip(mn, f"Riduci «{title}» a una riga")
+            self._tooltip(mx, f"Espandi «{title}»")
+            body = ttk.Frame(frame, padding=padding)
+            self.panels[key] = {"frame": frame, "body": body, "min": mn, "max": mx}
+            return body
+
+        def collapse(self, key: str, on: bool, save: bool = True) -> None:
+            """Reduce a section to its title row (on) or expand it again; the
+            choice is remembered for the next start."""
+            (self.collapsed.add if on else self.collapsed.discard)(key)
+            self._layout_panels()
+            if save:
+                try:
+                    save_ui_setting("collapsed", [k for k in self.panels
+                                                  if k in self.collapsed])
+                except OSError as e:
+                    self.status.set(f"Sezioni ridotte non salvate: {e}")
+
+        def _layout_panels(self) -> None:
+            """Sections under the tabs, always in their order (the tabs expand,
+            so they sit at the bottom); reduced ones show only the title row."""
+            prev = self.notebook
+            for k, p in self.panels.items():
+                if not p["frame"].winfo_manager():
+                    p["frame"].pack(fill="x", pady=(0, 6), after=prev)
+                prev = p["frame"]
+                small = k in self.collapsed
+                if small:
+                    p["body"].pack_forget()
+                else:
+                    p["body"].pack(fill="x")
+                p["min"].state(["disabled"] if small else ["!disabled"])
+                p["max"].state(["!disabled"] if small else ["disabled"])
 
         def show_advanced(self, save: bool = True) -> None:
             """Show / hide the advanced tabs (their values apply either way);
@@ -1764,6 +1817,12 @@ def run_gui(workdir: Path) -> None:
             self.root.destroy()
 
     root = tk.Tk(className=WM_CLASS)
+    # X input methods (XIM, e.g. ibus on GNOME) cost Tk ~40 ms for every
+    # widget window: seconds at startup. Only needed for composed input
+    # (CJK, dead keys); the Italian keyboard's accented keys work without.
+    # LITHO_XIM=1 keeps them.
+    if os.environ.get("LITHO_XIM") != "1":
+        root.tk.call("tk", "useinputmethods", 0)
 
     def report(exc, val, tb) -> None:
         text = "".join(traceback.format_exception(exc, val, tb))
