@@ -186,7 +186,8 @@ def deco_fit_radius(width: float, lat_min: float, lat_max: float) -> float:
 
 
 def decoration_canvas(brightness: np.ndarray, width: float, lat_min: float,
-                      lat_max: float, cfg: SphereConfig) -> np.ndarray:
+                      lat_max: float, cfg: SphereConfig,
+                      with_background: bool = False) -> np.ndarray | tuple[np.ndarray, float]:
     """The picture that fills one room between photos, ready for a
     ThicknessField with lon_span = width, lat_min..lat_max, fit = stretch
     (equirectangular: columns = longitude, row 0 = lat_max), toned with the
@@ -198,7 +199,8 @@ def decoration_canvas(brightness: np.ndarray, width: float, lat_min: float,
     around the picture's centre holding it is `cfg.deco_size` % of the
     largest circle that fits (`deco_fit_radius`). Columns are scaled by
     cos(latitude) (sinusoidal projection), so a round drawing stays round on
-    the ball also away from the equator.
+    the ball also away from the equator. `with_background`: also return the
+    background's brightness after the tone.
     """
     img = np.asarray(brightness, dtype=np.float32)
     h, w = img.shape
@@ -233,4 +235,8 @@ def decoration_canvas(brightness: np.ndarray, width: float, lat_min: float,
     val = ((img[y0, x0] * (1 - fx) + img[y0, x0 + 1] * fx) * (1 - fy)
            + (img[y0 + 1, x0] * (1 - fx) + img[y0 + 1, x0 + 1] * fx) * fy)
     canvas = np.where(ok, val, np.float32(bg)).astype(np.float32)
-    return adjust_tone(canvas, cfg.deco_tone())
+    tone = cfg.deco_tone()
+    if with_background:
+        bg_t = float(adjust_tone(np.full((1, 1), bg, dtype=np.float32), tone)[0, 0])
+        return adjust_tone(canvas, tone), bg_t
+    return adjust_tone(canvas, tone)

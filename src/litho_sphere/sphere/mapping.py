@@ -17,6 +17,7 @@ and `ThicknessField` turns (theta, phi) into wall thickness in mm;
 
 from __future__ import annotations
 
+import copy
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
@@ -201,6 +202,9 @@ class ThicknessField:
         img = _lanczos_lowpass(img, img.shape[1] / verts_x, axis=1, wrap=self.wrap)
         img = _lanczos_lowpass(img, img.shape[0] / verts_y, axis=0, wrap=False)
         self.img = np.clip(img, 0.0, 1.0)
+        # Vignette on the (left, right) side; DecoratedField with deco_blend
+        # turns off the sides that flow into a decoration room.
+        self.fade_sides = (True, True)
 
     def __call__(self, theta: np.ndarray, phi: np.ndarray) -> np.ndarray:
         return self.sample(theta, phi)[0]
@@ -257,13 +261,16 @@ class ThicknessField:
     def _fade(self, lat: np.ndarray, lon: np.ndarray) -> np.ndarray:
         """Vignette weight: 0 on the photo's edges, rising smoothly (smoothstep,
         no crease) to 1 at `edge_fade` mm inside them, measured on the ball.
-        Sides that meet the next copy (wrap) have no edge there."""
+        Sides that meet the next copy (wrap) have no edge there, nor the ones
+        turned off in `fade_sides`."""
         cfg = self.cfg
         d = np.minimum(cfg.lat_max - lat, lat - cfg.lat_min)
         d = cfg.radius * np.radians(d)
         if not self.wrap:
-            side = np.radians(cfg.lon_span / 2.0 - np.abs(lon)) * np.cos(np.radians(lat))
-            d = np.minimum(d, cfg.radius * side)
+            half = cfg.lon_span / 2.0
+            for on, side in zip(self.fade_sides, (half + lon, half - lon)):
+                if on:
+                    d = np.minimum(d, cfg.radius * np.radians(side) * np.cos(np.radians(lat)))
         s = np.clip(d / cfg.edge_fade, 0.0, 1.0)
         return s * s * (3.0 - 2.0 * s)
 
@@ -325,19 +332,105 @@ def photo_gaps(field: ThicknessField | MultiField) -> list[tuple[float, float, f
     return [(c.lon_center + c.sector / 2, max(0.0, c.sector - c.lon_span), c.lat_min, c.lat_max)]
 
 
+BLEND_PX_PER_DEG = 8.0  # grid of the photo -> decoration blend (a smooth surface) ...
+BLEND_MAX_CELLS = 400_000  # ... made coarser in wide rooms (time ~ cells)
+BLEND_REACH = 0.2  # how far the photos reach into the room, x its width
+BLEND_ITERS = 60  # relaxation sweeps per grid level
+
+
+def _resize(a: np.ndarray, h: int, w: int) -> np.ndarray:
+    """Bilinear resize of a 2-D float array."""
+    if a.shape == (h, w):
+        return a
+    pil = Image.fromarray(a.astype(np.float32))
+    return np.asarray(pil.resize((w, h), Image.Resampling.BILINEAR), dtype=np.float32)
+
+
+def _membrane(left: np.ndarray, right: np.ndarray, h: int, w: int, target: float,
+              lam: float, wx: np.ndarray) -> np.ndarray:
+    """Smoothest surface over a (h, w) grid equal to `left` / `right` (one
+    value per row) just outside the first / last column, pulled towards
+    `target` with strength `lam` (per pixel^2: the sides reach ~1/sqrt(lam)
+    pixels in), free (zero slope) at the top and bottom rows. `wx` (per row)
+    = coupling along the rows, 1 / cos^2(lat): a degree of longitude is
+    shorter on the ball. Screened membrane solved by Jacobi sweeps, started
+    from the same problem on a grid half the size (coarse to fine: a few
+    sweeps per level instead of thousands)."""
+    if min(h, w) > 12:
+        h2, w2 = (h + 1) // 2, (w + 1) // 2
+
+        def col(c):
+            return _resize(c[:, None], h2, 1)[:, 0]
+
+        u = _resize(_membrane(col(left), col(right), h2, w2, target, lam * 4.0, col(wx)), h, w)
+    else:
+        u = np.full((h, w), target, dtype=np.float32)
+    p = np.empty((h + 2, w + 2), dtype=np.float32)
+    p[1:-1, 0], p[1:-1, -1] = left, right
+    wxc = wx[:, None].astype(np.float32)
+    norm = 1.0 / (2.0 * wxc + 2.0 + lam)
+    for _ in range(BLEND_ITERS):
+        p[1:-1, 1:-1] = u
+        p[0, 1:-1], p[-1, 1:-1] = u[0], u[-1]
+        u = (wxc * (p[1:-1, :-2] + p[1:-1, 2:]) + p[:-2, 1:-1] + p[2:, 1:-1]
+             + lam * target) * norm
+    return u
+
+
+def blend_room(canvas: np.ndarray, background: float, left: np.ndarray,
+               right: np.ndarray, width: float, lat_min: float, lat_max: float) -> np.ndarray:
+    """The decoration canvas of one room (image.decoration_canvas: columns
+    -width/2..width/2 deg, rows lat_max..lat_min) with its background replaced
+    by a smooth surface that starts from the photos' edges and turns into
+    the decoration's background further in (`_membrane` on a grid of
+    BLEND_PX_PER_DEG, at most BLEND_MAX_CELLS; reach BLEND_REACH x width; the
+    photo's detail fades out faster than its average tone).
+    `left` / `right`: brightness along the room's sides, one value per canvas
+    row (the neighbouring photo's edge, or the plain wall where it has no
+    photo). The drawing goes on top: weight = how far each pixel is from the
+    background, relative to the drawing's strongest pixel."""
+    h, w = canvas.shape
+    ink = np.abs(canvas - background)
+    top = float(ink.max())
+    alpha = np.clip(ink / top, 0.0, 1.0) if top > 1e-3 else np.zeros_like(canvas)
+    per_deg = min(BLEND_PX_PER_DEG,
+                  math.sqrt(BLEND_MAX_CELLS / max(width * (lat_max - lat_min), 1e-6)))
+    hb = max(2, math.ceil((lat_max - lat_min) * per_deg) + 1)
+    wb = max(2, math.ceil(width * per_deg) + 1)
+    lat = np.linspace(lat_max, lat_min, hb)
+    wx = 1.0 / np.maximum(np.cos(np.radians(lat)), 0.2) ** 2
+    reach = max(BLEND_REACH * width * per_deg, 1.0)
+
+    def col(c):
+        return _resize(np.asarray(c, dtype=np.float32)[:, None], hb, 1)[:, 0]
+
+    base = _resize(_membrane(col(left), col(right), hb, wb, background, 1.0 / reach**2, wx),
+                   h, w)
+    return (alpha * canvas + (1.0 - alpha) * base).astype(np.float32)
+
+
 class DecoratedField:
     """A photo field (ThicknessField or MultiField) + a decoration picture in
     every room between neighbouring photos (`photo_gaps`, the ones at least
     MIN_GAP wide): `image.decoration_canvas` (background filling the room,
     drawing centred and scaled to fit, deco_* tone) on its own
     ThicknessField. Same interface; `cfg` = the photo field's, `gaps` = the
-    rooms that got the decoration (empty: no room, the photos fill the ball)."""
+    rooms that got the decoration (empty: no room, the photos fill the ball).
+
+    `cfg.deco_blend`: each room is `blend_room`ed into its neighbouring
+    photos (no deco_edge_fade); the photos (copies, `photo` is left as it
+    is) lose their own vignette on the sides facing a room, so the blend
+    starts from the real photo."""
 
     def __init__(self, photo: ThicknessField | MultiField, decoration: np.ndarray):
-        self.photo = photo
         self.cfg = photo.cfg
         multi = isinstance(photo, MultiField)
-        self.gaps = [g for g in photo_gaps(photo) if g[1] >= MIN_GAP]
+        all_gaps = photo_gaps(photo)
+        blend = self.cfg.deco_blend
+        if blend:
+            photo = _open_sides(photo, [g[1] >= MIN_GAP for g in all_gaps])
+        self.photo = photo
+        self.gaps = [g for g in all_gaps if g[1] >= MIN_GAP]
         self.fields = []
         for lon_c, width, lat_min, lat_max in self.gaps:
             # One photo: the room repeats on every face like the photo (faces
@@ -345,10 +438,34 @@ class DecoratedField:
             c = replace(self.cfg, faces=1 if multi else self.cfg.faces, lon_center=lon_c,
                         lon_span=width, lat_min=lat_min, lat_max=lat_max, fit="stretch",
                         zoom=1.0, pan_x=0.0, pan_y=0.0,
-                        edge_fade=self.cfg.deco_edge_fade,
+                        edge_fade=0.0 if blend else self.cfg.deco_edge_fade,
                         edge_fade_tone=self.cfg.deco_edge_fade_tone)
-            canvas = decoration_canvas(decoration, width, lat_min, lat_max, self.cfg)
+            if blend:
+                canvas, bg = decoration_canvas(decoration, width, lat_min, lat_max, self.cfg,
+                                               with_background=True)
+                left, right = self._photo_edges(lon_c, width, lat_min, lat_max,
+                                                canvas.shape[0])
+                canvas = blend_room(canvas, bg, left, right, width, lat_min, lat_max)
+            else:
+                canvas = decoration_canvas(decoration, width, lat_min, lat_max, self.cfg)
             self.fields.append(ThicknessField(canvas, c, wrap=False))
+
+    def _photo_edges(self, lon_c: float, width: float, lat_min: float, lat_max: float,
+                     rows: int) -> tuple[np.ndarray, np.ndarray]:
+        """Brightness of the photos just outside the room's left and right
+        sides, `rows` values from lat_max to lat_min; the plain wall's where
+        there is no photo."""
+        cfg = self.cfg
+        theta = np.radians(90.0 - np.linspace(lat_max, lat_min, rows))
+        eps = 1e-6 * max(width, 1.0)
+        out = []
+        for lon in (lon_c - width / 2 - eps, lon_c + width / 2 + eps):
+            phi = np.full(rows, np.radians(lon) % (2 * np.pi))
+            t, inside = self.photo.sample(theta, phi)
+            t = np.where(inside, t, cfg.base_thickness)
+            out.append(((cfg.max_thickness - t) / (cfg.max_thickness - cfg.min_thickness))
+                       .astype(np.float32))
+        return out[0], out[1]
 
     def __call__(self, theta: np.ndarray, phi: np.ndarray) -> np.ndarray:
         return self.sample(theta, phi)[0]
@@ -367,6 +484,24 @@ class DecoratedField:
                 ir |= fin
             t[rest], inside[rest] = tr, ir
         return t, inside
+
+
+def _open_sides(photo: ThicknessField | MultiField,
+                room: list[bool]) -> ThicknessField | MultiField:
+    """A copy of `photo` without the vignette on the sides that meet a room
+    (`room[i]`: photo_gaps(photo)[i] gets the decoration)."""
+    if isinstance(photo, MultiField):
+        out = copy.copy(photo)
+        out.fields = [copy.copy(f) for f in photo.fields]
+        n = len(out.fields)
+        for i, f in enumerate(out.fields):  # room i lies right of photo i
+            f.fade_sides = (f.fade_sides[0] and not room[(i - 1) % n],
+                            f.fade_sides[1] and not room[i])
+        return out
+    out = copy.copy(photo)
+    if room[0]:
+        out.fade_sides = (False, False)
+    return out
 
 
 def prepare_field(

@@ -192,6 +192,14 @@ DECO_SPECS: list[Spec] = [
          "schiarisce, > 1 scurisce.", rng=(0.2, 3, 0.05)),
     Spec("deco_shadows", "Ombre (%)", "Come «Ombre» della foto, solo per la decorazione: + "
          "schiarisce le zone scure, - le scurisce, 0 = spento.", rng=(-100, 100, 5)),
+    Spec("deco_blend", "Raccordo con le foto", "Acceso: il passaggio da foto a decorazione "
+         "diventa graduale. Lo sfondo della decorazione parte dal bordo vero di ogni foto "
+         "(i suoi toni e, per poco, i suoi dettagli) e sfuma, entro circa un quinto della "
+         "larghezza dello spazio, nello sfondo della decorazione; il disegno resta sopra, "
+         "com'è. Viene calcolato apposta per le foto e le misure attuali (una "
+         "frazione di secondo). Sostituisce la sfumatura bordi della decorazione (che "
+         "intanto è spenta) e, sui lati verso la decorazione, quella delle foto; in alto e "
+         "in basso la sfumatura delle foto resta.", kind="bool"),
 ]
 DECO_KEYS = tuple(s.name for s in DECO_SPECS)
 
@@ -730,6 +738,8 @@ def run_gui(workdir: Path) -> None:
             self._deco_options(right, raw)
             self._cap_options(right)
             self._fade_stars()
+            self.params["deco_blend"].var.trace_add("write", lambda *a: self._show_deco_blend())
+            self._show_deco_blend()
 
             # Generate.
             gen = self._panel(right, "gen", "Genera", padding=(0, 2, 0, 0))
@@ -1521,6 +1531,16 @@ def run_gui(workdir: Path) -> None:
 
             self.use_deco.trace_add("write", deco_toggled)
             self.deco_var.trace_add("write", lambda *a: self.schedule_preview())
+
+        def _show_deco_blend(self) -> None:
+            """"Raccordo con le foto" on: the decoration's own fade (its fields
+            and their "☆") doesn't apply, so it is greyed out."""
+            try:
+                on = bool(self.params["deco_blend"].get())
+            except (ValueError, tk.TclError):
+                on = False
+            for key in ("deco_edge_fade", "deco_edge_fade_tone"):
+                self._enable([*self.params[key].widgets, self.fade_stars[key]], not on)
 
         def decoration_path(self) -> Path | None:
             """The chosen decoration's file, None when the decoration is off."""

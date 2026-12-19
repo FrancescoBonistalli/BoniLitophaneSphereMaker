@@ -181,6 +181,13 @@ class SphereConfig:
     """Like invert, for the decoration only. On by default: the standard
     pictures are white on black, and dark (raised) on light reads best."""
 
+    deco_blend: bool = _D["deco_blend"]
+    """Blend the photos into the decoration: the room's background becomes a
+    smooth surface that starts from each neighbouring photo's edge and turns
+    into the decoration's background further in, the drawing on top
+    (`mapping.blend_room`). The decoration's vignette (deco_edge_fade) and the
+    photos' own vignette on the sides facing a room are left out."""
+
     # No openings: the ball is closed at both poles. The light cap (cut +
     # threaded cap + housing) is added afterwards by `litho-cap` (light_cap.py).
 

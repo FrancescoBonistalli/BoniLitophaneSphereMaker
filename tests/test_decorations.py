@@ -1,6 +1,7 @@
 """Standard decorations (decorations.py), the tracked decorations/ folder and
 the decoration between the photos (mapping.DecoratedField, --decoration)."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -131,6 +132,55 @@ def test_decoration_between_several_photos():
     assert np.array_equal(field.sample(theta, phi)[0], plain.sample(theta, phi)[0])
 
 
+def test_decoration_blend():
+    """deco_blend: the room's background starts from the photo's real edge
+    (no step, following its tone along the edge) and turns into the
+    decoration's background further in; the drawing stays; deco_edge_fade is
+    ignored and the photos lose their own fade on the sides facing a room
+    (not at the top / bottom); the field passed in is left as it is."""
+    photo = np.repeat(np.linspace(0.2, 0.8, 90, dtype=np.float32)[:, None], 120, axis=1)
+    cfg = SphereConfig(faces=2, lon_span=120, resolution=0.5, deco_blend=True, **PLAIN)
+    field, _ = prepare_field(photo, cfg, _disc())
+    lats = [-30, 0, 30]
+    for c in (90, 270):
+        for sign in (-1, 1):  # the room's two sides: photo side, room side
+            edge = c + sign * 30
+            p, ins_p = _at(field, [edge + sign * 0.2] * 3, lats)
+            r, ins_r = _at(field, [edge - sign * 0.2] * 3, lats)
+            assert ins_p.all() and ins_r.all()
+            assert r == pytest.approx(p, abs=0.08)  # no step (a slope: 0.4 deg apart)
+            assert p[2] > p[1] + 0.3 > p[0] + 0.6  # follows the edge's tone
+        t, _ = _at(field, [c, c - 29.4, c], [0, 40, 40])
+        assert t[0] == pytest.approx(cfg.min_thickness, abs=0.05)  # the disc
+        side = _at(field, [c - 30.6], [40])[0][0]
+        # middle (~2 x the reach from both sides): mostly the background
+        assert abs(t[2] - cfg.max_thickness) < 0.4 * abs(side - cfg.max_thickness)
+    plain, _ = prepare_field(photo, replace(cfg, deco_blend=False), _disc())
+    p, r = _at(plain, [59.4, 60.6], [0, 0])[0]
+    assert r - p > 1.0  # without: a step to the decoration's background
+    faded, _ = prepare_field(photo, replace(cfg, deco_edge_fade=5), _disc())
+    theta, phi = np.radians(np.linspace(46, 134, 60)), np.radians(np.linspace(60, 120, 60))
+    assert np.array_equal(faded(theta, phi), field(theta, phi))
+    # The photo's own fade: off on the sides facing the room, kept at the top.
+    vign = replace(cfg, edge_fade=5)
+    blended, _ = prepare_field(photo, vign, _disc())
+    no_fade, _ = prepare_field(photo, replace(cfg, edge_fade=0), _disc())
+    assert _at(blended, [59.7], [0])[0] == pytest.approx(_at(no_fade, [59.7], [0])[0])
+    t, _ = _at(blended, [0], [44.8])
+    assert t[0] < _at(no_fade, [0], [44.8])[0][0] - 0.5
+    single, _ = prepare_field(photo, vign)
+    deco = DecoratedField(single, _disc())
+    assert single.fade_sides == (True, True) and deco.photo.fade_sides == (False, False)
+    # Several photos: only the sides next to a room (photo 2 and 0 touch).
+    cfgs = photo_configs(replace(cfg, resolution=1.0),
+                         [{"lon_span": 120}, {"lon_span": 100}, {"lon_span": 120}])
+    field, eff = prepare_field([photo] * 3, cfgs, _disc())
+    assert [g[1] for g in field.gaps] == [10, 10]
+    assert [f.fade_sides for f in field.photo.fields] == [(True, False), (False, False),
+                                                           (False, True)]
+    assert check_mesh(build_mesh(field, eff)).printable
+
+
 def test_decorated_ball_printable():
     cfg = SphereConfig(faces=3, lon_span=80, resolution=1.0, lat_max=50)
     field, eff = prepare_field(np.full((60, 80), 0.3, np.float32), cfg,
@@ -149,7 +199,9 @@ def test_cli_decoration(tmp_path, capsys):
     args = [str(a), "--resolution", "2", "-o", str(out), "--decoration", str(deco)]
     assert main([*args, "--lon-span", "120", "--deco-size", "70", "--no-deco-invert"]) == 0
     text = capsys.readouterr().out
-    assert out.is_file() and "between the photos (60.0 deg wide), size 70 %" in text
+    assert out.is_file() and "between the photos (60.0 deg wide), size 70 %\n" in text
+    assert main([*args, "--lon-span", "120", "--deco-blend"]) == 0
+    assert "size 90 %, blended into the photos" in capsys.readouterr().out
     assert main(args) == 0  # no room: made anyway, with a warning
     assert "decoration not used" in capsys.readouterr().err
     assert main([*args[:-1], str(tmp_path / "none.png")]) == 2

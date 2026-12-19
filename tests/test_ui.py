@@ -418,8 +418,8 @@ def test_collapsible_panels(tmp_path, monkeypatch):
 def test_decoration_panel(tmp_path, monkeypatch):
     """"Decorazione": off at start (its size / tone fields hidden); on, the
     preview puts it between the copies and Generate passes --decoration +
-    its settings; saved and loaded with the presets; "Valori predefiniti"
-    leaves it alone."""
+    its settings; "Raccordo con le foto" greys out its fade; saved and
+    loaded with the presets; "Valori predefiniti" leaves it alone."""
     tk = pytest.importorskip("tkinter")
     from tkinter import simpledialog
 
@@ -445,6 +445,15 @@ def test_decoration_panel(tmp_path, monkeypatch):
         app.params["deco_size"].var.set("70")
         app.update_preview()
         seen["on"] = (app.deco_fields.winfo_manager(), app.info.get(), app.warn.get())
+
+        def faded_off():
+            return [w.instate(["disabled"]) for k in ("deco_edge_fade", "deco_edge_fade_tone")
+                    for w in (*app.params[k].widgets, app.fade_stars[k])]
+
+        seen["blend_off"] = faded_off()
+        app.params["deco_blend"].var.set(True)
+        app.update_preview()
+        seen["blend_on"] = (faded_off(), app.warn.get())
         app.params["lon_span"].var.set("180")
         app.update_preview()
         seen["full"] = app.warn.get()
@@ -462,7 +471,8 @@ def test_decoration_panel(tmp_path, monkeypatch):
         (tmp_path / "presets" / "old.toml").write_text("[sphere]\nfaces = 3\n")
         app.load_preset("old")  # saved before decorations: none
         seen["old"] = (app.use_deco.get(), app.deco_fields.winfo_manager(),
-                       app.params["deco_size"].get())
+                       app.params["deco_size"].get(), app.params["deco_blend"].get(),
+                       any(faded_off()))
         self.destroy()
 
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
@@ -481,13 +491,15 @@ def test_decoration_panel(tmp_path, monkeypatch):
     i = argv.index("--decoration")
     assert argv[i + 1] == str(tmp_path / snow)
     j = argv.index("--deco-size")
-    assert argv[j + 1] == "70" and "--deco-invert" not in argv
+    assert argv[j + 1] == "70" and "--deco-invert" not in argv and "--deco-blend" in argv
+    assert seen["blend_off"] == [False] * 4  # 2 fields + their "☆"
+    assert seen["blend_on"] == ([True] * 4, "")
     assert seen["reset"] == (180.0, 70.0)
     preset = (tmp_path / "presets" / "deco.toml").read_text()
     assert "use_deco = true" in preset and f'decoration = "{snow}"' in preset
-    assert "deco_size = 70.0" in preset
+    assert "deco_size = 70.0" in preset and "deco_blend = true" in preset
     assert seen["loaded"] == (True, 70.0, snow)
-    assert seen["old"] == (False, "", 90.0)
+    assert seen["old"] == (False, "", 90.0, False, False)
 
 
 def test_cap_model_choice(tmp_path, monkeypatch, ring_model):

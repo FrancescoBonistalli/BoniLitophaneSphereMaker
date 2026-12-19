@@ -248,12 +248,22 @@ like `--edge-fade` does for the photo (with both, the photo and the decoration
 meet in a continuous light strip); `--deco-edge-fade-tone` is its grey, like
 `--edge-fade-tone`.
 
+`--deco-blend` joins the photos and the decoration instead: the room's
+background starts from the real edge of each photo (its tones, and for a
+short way its details) and turns smoothly into the decoration's background,
+within about a fifth of the room's width; the drawing stays on top as it is.
+It is computed for the current photos and sizes every time (a fraction of a
+second). It replaces `--deco-edge-fade` (ignored), and the photos'
+`--edge-fade` is left out on the sides that meet a decoration (kept at the
+top and bottom), so the blend starts from the photo itself.
+
 In the app: the **Decorazione** panel under the tabs. Tick *Decorazione tra le
 foto*, pick the picture (the `decorations/` ones first, then your photos);
 while it is ticked the panel shows *Dimensione* and the decoration's own
 *Sfumatura bordi* and *Scurezza sfumatura* (☆ = value the app opens with),
 *Contrasto*, *Gamma*,
-*Ombre*, *Negativo*. The preview shows it at once
+*Ombre*, *Negativo* and, last, *Raccordo con le foto* (`--deco-blend`: while
+it is ticked the decoration's two fade fields are greyed out). The preview shows it at once
 (turn the view by 90° to see it from the front); if the photo fills its face
 a warning says there is no room. Presets save the choice and the settings.
 

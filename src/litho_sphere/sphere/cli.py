@@ -112,6 +112,10 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--deco-invert", action=argparse.BooleanOptionalAction,
                    default=d.deco_invert,
                    help="invert the decoration (white on black -> dark on light)")
+    g.add_argument("--deco-blend", action=argparse.BooleanOptionalAction,
+                   default=d.deco_blend,
+                   help="blend the photos' edges smoothly into the decoration "
+                        "(replaces --deco-edge-fade)")
 
     g = p.add_argument_group("mesh")
     g.add_argument("--resolution", type=float, default=d.resolution,
@@ -152,6 +156,7 @@ def main(argv: list[str] | None = None) -> int:
             deco_contrast=args.deco_contrast,
             deco_shadows=args.deco_shadows,
             deco_invert=args.deco_invert,
+            deco_blend=args.deco_blend,
             deco_edge_fade=args.deco_edge_fade,
             deco_edge_fade_tone=args.deco_edge_fade_tone,
             resolution=args.resolution,
@@ -194,7 +199,8 @@ def main(argv: list[str] | None = None) -> int:
         if field.gaps:
             widths = ", ".join(f"{g[1]:.1f}" for g in field.gaps)
             print(f"Decor   {args.decoration}: between the photos ({widths} deg wide), "
-                  f"size {eff.deco_size:g} %")
+                  f"size {eff.deco_size:g} %"
+                  + (", blended into the photos" if eff.deco_blend else ""))
         else:
             print(f"warning: no room between the photos (at least {MIN_GAP:g} deg): "
                   "decoration not used; lower --lon-span", file=sys.stderr)

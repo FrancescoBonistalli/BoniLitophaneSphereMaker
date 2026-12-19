@@ -48,6 +48,7 @@ deco_shadows  = 0.0    # like shadows (%, -100..100, 0 = off)
 deco_edge_fade = 0.0   # like edge_fade, inside the edges of the decoration's room (mm, 0 = off)
 deco_edge_fade_tone = 0.0  # like edge_fade_tone, for the decoration's fade (%)
 deco_invert   = true   # like invert; true: the white snowflake on black comes out dark (raised) on a light background
+deco_blend    = false  # true: no deco_edge_fade; the photos' edges flow smoothly into the decoration (computed per room)
 
 [mesh]
 resolution        = 0.1   # vertex spacing on the relief (mm)          [site: Lithophane Resolution (mm/pixel)]

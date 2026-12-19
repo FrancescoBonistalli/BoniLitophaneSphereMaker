@@ -62,8 +62,19 @@ Output format: binary **STL**.
   (`deco_fit_radius`), columns scaled by cos(lat) so it is round on the
   ball; own tone (`cfg.deco_tone()`; defaults contrast 0.4 + invert = the
   user's snowflake settings). Built after `prepare_image`, so it follows
-  fit=contain. On-photo mask = photo or decoration. Tests:
-  `tests/test_decorations.py`, `test_decoration_panel`.
+  fit=contain. On-photo mask = photo or decoration. `deco_blend` (GUI
+  "Raccordo con le foto", last of DECO_SPECS, greys out the deco fade
+  fields + "☆", `_show_deco_blend`): `mapping.blend_room` replaces the
+  room's background with a screened membrane (`_membrane`: Jacobi, coarse
+  to fine, on a BLEND_PX_PER_DEG grid; Dirichlet = the photos' edge
+  brightness sampled just outside the sides (`_photo_edges`, plain wall
+  where no photo), free top/bottom, pulled to the decoration's background
+  with reach BLEND_REACH x width), drawing composited on top by its
+  distance from the background; <= ~0.15 s per ball (grid capped at
+  BLEND_MAX_CELLS), so no busy indicator.
+  deco_edge_fade ignored; the photos are copied (`_open_sides`) with
+  `ThicknessField.fade_sides` off on the sides facing a room. Tests:
+  `tests/test_decorations.py` (`test_decoration_blend`), `test_decoration_panel`.
 - `fit`: crop | stretch | contain. `contain` is resolved in
   `image.contain_config()` once the photo size is known: it returns an
   effective config (smaller lon_span or lat band) — use
