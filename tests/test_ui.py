@@ -528,6 +528,9 @@ def test_multi_photo_tab(tmp_path, monkeypatch):
         render = app.renderer.render
         app.renderer.render = lambda photo, *a, **k: (drawn.append(photo),
                                                      render(photo, *a, **k))[1]
+        app.update_preview()  # no photo chosen at startup: plain ball
+        seen["none"] = (app.photo_var.get(), drawn[-1].shape, app.photo_info.get(),
+                        app.info.get())
         app.photo_var.set("a.png")
         app.update_preview()
         seen["single"] = drawn[-1].shape  # the photo at the top
@@ -581,6 +584,9 @@ def test_multi_photo_tab(tmp_path, monkeypatch):
         ui.run_gui(tmp_path)
     except tk.TclError as e:
         pytest.skip(f"no usable display: {e}")
+    chosen, shape, hint, info = seen["none"]
+    assert chosen == "" and shape == (2, 2) and "Nessuna foto scelta" in hint
+    assert info.startswith("Nessuna foto: palla liscia")
     warn, info, shape = seen["empty"]
     assert seen["start"] == [] and "almeno 2 foto" in warn and "nessuna foto" in info
     assert seen["single"] == (40, 60) and shape == (2, 2)  # photo gone: plain ball

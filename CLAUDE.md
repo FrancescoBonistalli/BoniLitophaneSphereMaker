@@ -136,7 +136,8 @@ several photos (~150 ms for 3). Keep it that way
 throttle redraws (`schedule_preview(throttle=True)`), parameters debounce. View sliders (turn -180..180, tilt -60..60; from below the lid is drawn
 before the ball, `_View.backdrop`): value shown, snap to the start view
 (`VIEW_LON`/`VIEW_ELEV`, within `VIEW_SNAP`), double click or "Vista iniziale"
-resets. Right: photo from `photos/`, parameters (tabs "Tono e mesh" and
+resets. Right: photo from `photos/` (none chosen at startup, like "Più foto": plain
+ball, `refresh_photos` never picks one), parameters (tabs "Tono e mesh" and
 "Tappo luce" hidden unless the "Avanzate" checkbox, `adv_pages`; hidden values
 still apply, "⚙ avanzate modificate" shows when they differ from the defaults;
 the cap on/off + "capovolta" checkboxes are always visible, `_cap_options`;

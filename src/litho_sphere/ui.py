@@ -1531,10 +1531,12 @@ def run_gui(workdir: Path) -> None:
             self.add_box["values"] = names
             if names and not self.add_var.get():
                 self.add_var.set(names[0])
-            if not self.photo_var.get() and photos:
-                self.photo_var.set(photos[0].name)
-                self.on_photo()
-            elif not photos and not self.multi.get():
+            # No photo chosen at startup (like "Più foto"): the user picks one.
+            if self.multi.get() or self.photo_var.get().strip():
+                return
+            if photos:
+                self.photo_info.set("Nessuna foto scelta: sceglila dall'elenco o con Sfoglia…")
+            else:
                 self.photo_info.set(f"Nessuna foto in {self.photos_dir}: usa Sfoglia…")
 
         def photo_path(self) -> Path | None:
@@ -1825,6 +1827,8 @@ def run_gui(workdir: Path) -> None:
                          f"{eff.lat_min:.0f}° … {eff.lat_max:.0f}°"]
             elif self.multi.get() and b is no_photo:
                 parts = ["Più foto: nessuna foto nell'elenco"]
+            elif b is no_photo:
+                parts = ["Nessuna foto: palla liscia"]
             else:
                 parts = [f"Foto: {eff.lat_min:.0f}° … {eff.lat_max:.0f}°, larghezza "
                          f"{eff.lon_span:.0f}° × {eff.faces} copie"]
