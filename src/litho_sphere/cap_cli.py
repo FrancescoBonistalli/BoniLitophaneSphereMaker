@@ -148,9 +148,10 @@ def build_lid_parser(model: CapModel | None = None) -> argparse.ArgumentParser:
     model = model or CAP_MODELS[DEFAULT_CAP_MODEL]
     p = argparse.ArgumentParser(
         prog="litho-lid",
-        description="Make the separate lid of a light cap model, plate on the bed "
-                    "(print orientation). It does not depend on the ball: one lid fits "
-                    "every ball made by litho-cap with the same model and the same "
+        description="Make the separate lid of a light cap model, in print orientation "
+                    "(screw-lid: plate on the bed; cr123a: upright). It does not depend "
+                    "on the ball: one lid fits every ball made by litho-cap with the same "
+                    "model and the same "
                     "shared parameters (screw-lid: cut, thread, cap height, lid wall, "
                     "axial clearance, neck).",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
@@ -186,7 +187,7 @@ def lid_main(argv: list[str] | None = None) -> int:
                                      if bad else "none"))
     ok = rep.printable and not bad
     print(f"\n{'Done' if ok else 'Finished WITH ERRORS'} - total time "
-          f"{time.perf_counter() - _T_START:.1f} s (plate on the bed, ready to print)")
+          f"{time.perf_counter() - _T_START:.1f} s (in print orientation)")
     return 0 if ok else 1
 
 

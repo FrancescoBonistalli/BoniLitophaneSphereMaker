@@ -1156,15 +1156,42 @@ def run_gui(workdir: Path) -> None:
             self._cap_pics: dict[tuple[str, int], ImageTk.PhotoImage | None] = {}
             self.cap_stores: dict[str, dict[str, Param]] = {}
             self.cap_frames: dict[str, ttk.Frame] = {}
+            self.cap_readouts: dict[tuple[str, str], ttk.Label] = {}  # (model, param)
             for key, m in CAP_MODELS.items():
                 frame, store, d = ttk.Frame(parent), {}, m.defaults()
                 for title, names in m.sections():
-                    specs = [Spec(n, *m.labels[n], rng=(0, 60, 0.1)) for n in names]
+                    specs = [Spec(n, *m.labels[n], rng=m.ranges.get(n, (0, 60, 0.1)))
+                             for n in names]
                     self._section(frame, title, specs, d, store,
                                   lambda p, k=key: self._cap_ref(k, p))
                 self.cap_stores[key], self.cap_frames[key] = store, frame
+                self._cap_readouts(m, store)
             self.cap_model_var.trace_add("write", lambda *a: self._show_cap_model())
             self._show_cap_model()
+
+        def _cap_readouts(self, m: CapModel, store: dict[str, Param]) -> None:
+            """The model's read-only texts (CapModel.readouts), each next to
+            its parameter's field, updated when any parameter changes."""
+            if not m.readouts:
+                return
+            labels = {}
+            for name in m.readouts:
+                w = store[name].widgets[0]
+                labels[name] = ttk.Label(w.master, foreground="#555")
+                labels[name].grid(row=w.grid_info()["row"], column=3, sticky="w", padx=4)
+
+            def update(*_) -> None:
+                try:
+                    cfg = m.config(**{n: p.get() for n, p in store.items()})
+                except (ValueError, TypeError):
+                    cfg = None
+                for name, text in m.readouts.items():
+                    labels[name].configure(text=text(cfg))
+
+            for p in store.values():
+                p.var.trace_add("write", update)
+            update()
+            self.cap_readouts.update({(m.key, n): lab for n, lab in labels.items()})
 
         def cap_model(self) -> CapModel:
             title = self.cap_model_var.get()

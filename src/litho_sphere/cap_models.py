@@ -30,7 +30,7 @@ import numpy as np
 import trimesh
 from PIL import Image, ImageDraw, ImageFont
 
-from litho_sphere import light_cap
+from litho_sphere import battery_cap, light_cap
 from litho_sphere.config import load_defaults, toml_comments
 
 
@@ -85,6 +85,11 @@ class CapModel:
     # Static picture of the model (default parameters): (width, height,
     # background RGB) -> image, shown under the model list. None = no picture.
     picture: Callable[[int, int, tuple], Image.Image] | None = None
+    # GUI field range (from, to, step) of some parameters (others: 0..60 by 0.1).
+    ranges: dict[str, tuple[float, float, float]] = field(default_factory=dict)
+    # Read-only text shown next to a parameter's field, from the current
+    # parameters (config instance; None = some value is not valid).
+    readouts: dict[str, Callable[[Any], str]] = field(default_factory=dict)
 
     def help(self) -> dict[str, str]:
         """CLI help of each parameter (inline comments of the toml)."""
@@ -345,7 +350,219 @@ SCREW_LID = CapModel(
     lid_shared=light_cap.LID_SHARED,
 )
 
-CAP_MODELS: dict[str, CapModel] = {m.key: m for m in (SCREW_LID,)}
+# ------------------------------------------------- CR123A battery (battery_cap.py)
+BATTERY = (70, 74, 84)
+LED = (222, 186, 70)
+STRIP = (230, 120, 40)
+
+
+def _battery_preview(cap: battery_cap.BatteryCapConfig, radius: float,
+                     inner_radius: float) -> CapPreview:
+    g = battery_cap.BatteryGeometry.compute(cap, radius, inner_radius)
+    return CapPreview(
+        cut_z=g.cut_z, base_z=g.base_z, top_extra=cap.cap_height + cap.lid_head + cap.hook_height + 2,
+        draw=lambda img, scale, cx, cy, elev: _draw_battery_lid(img, g, cap, scale, cx, cy,
+                                                                elev))
+
+
+def _draw_battery_lid(img: Image.Image, g: battery_cap.BatteryGeometry,
+                      cap: battery_cap.BatteryCapConfig, scale: float, cx: float, cy: float,
+                      view_elev: float) -> None:
+    """The lid (cylinder) on the cut with the hook on top (Batte's round
+    rod: two legs and a half circle, drawn facing the viewer)."""
+    draw = ImageDraw.Draw(img)
+    e = math.radians(view_elev)
+    rc = cap.cut_diameter / 2 * scale
+    k = max(abs(math.sin(e)), 0.004)
+    below = view_elev < 0
+
+    def y_of(z: float) -> float:
+        return cy - z * math.cos(e) * scale
+
+    def ellipse(x: float, y: float, r: float, **kw) -> None:
+        draw.ellipse((x - r, y - r * k, x + r, y + r * k), **kw)
+
+    y0, y1 = y_of(g.cut_z + cap.axial_clearance), y_of(g.top_z + cap.lid_head)
+    ellipse(cx, y1 if below else y0, rc, fill=LID, outline=LID_EDGE)
+    draw.rectangle((cx - rc, y1, cx + rc, y0), fill=LID)
+    draw.line((cx - rc, y1, cx - rc, y0), fill=LID_EDGE)
+    draw.line((cx + rc, y1, cx + rc, y0), fill=LID_EDGE)
+    if below:
+        ellipse(cx, y0, rc, fill=LID_UNDER, outline=LID_EDGE)
+        return
+    ellipse(cx, y1, rc, fill=LID_TOP, outline=LID_EDGE)
+    top = g.top_z + cap.lid_head
+    rr = cap.hook_rod_diameter / 2
+    xa = cap.hook_width / 2 + rr
+    knee = top + cap.hook_height - xa - rr
+    rb = (xa + rr + battery_cap.HOOK_BASE_MARGIN) * scale
+    yb = y_of(top + battery_cap.HOOK_BASE)
+    draw.polygon([(cx - rb, y1), (cx - rb * 0.5, yb), (cx + rb * 0.5, yb), (cx + rb, y1)],
+                 fill=LID, outline=LID_EDGE)  # the hook's low round base
+    pts = [(xa, top), (xa, knee)]
+    pts += [(xa * math.cos(a), knee + xa * math.sin(a)) for a in np.linspace(0, math.pi, 25)]
+    pts += [(-xa, top)]
+    line = [(cx + x * scale, y_of(z)) for x, z in pts]
+    w = max(2, round(2 * rr * scale))
+    draw.line(line, fill=LID_EDGE, width=w + 2, joint="curve")
+    draw.line(line, fill=LID, width=w, joint="curve")
+
+
+def _battery_picture(width: int, height: int, background: tuple) -> Image.Image:
+    """Section of the top of a default ball with the CR123A cap: ball wall +
+    cap + battery tube, battery, LED and contact strip, the lid lifted."""
+    cfg, d = battery_cap.BatteryCapConfig(), load_defaults()
+    r = d["diameter"] / 2
+    r_in = r - d["base_thickness"]
+    g = battery_cap.BatteryGeometry.compute(cfg, r, r_in)
+    g.base_radius = (r + r_in) / 2
+    p = battery_cap.cap_parts(cfg, g)
+    shell = mf.Manifold.sphere(r, 180) - mf.Manifold.sphere(r_in, 180)
+    body = ((shell + p["base"] + p["tube"]).trim_by_plane((0, 0, -1), -g.cut_z)
+            + p["disc"] - p["voids"])
+    xs = -(g.bore_radius - 0.02)  # strip: up the battery's side (drawn thicker), over its top
+    t = 0.3
+    strip = (battery_cap._box(xs, xs + t, -1, 1, g.flange_top_z, g.battery_top_z + t)
+             + battery_cap._box(xs, 3, -1, 1, g.battery_top_z, g.battery_top_z + t)
+             + battery_cap._box(xs, -cfg.led_offset, -1, 1, g.flange_top_z,
+                                g.flange_top_z + t))
+    leg = battery_cap._box(-0.2, 0.2, -1, 1, g.flange_top_z, g.shoulder_z - cfg.nub_height)
+    lid = p["lid"].translate((0, 0, LIFT))
+    parts = [SectionPart(body, (226, 186, 120), (120, 90, 50)),
+             SectionPart(p["battery"], BATTERY, (230, 230, 235)),
+             SectionPart(p["led"] + leg, LED, (120, 95, 30)),
+             SectionPart(strip, STRIP, STRIP),
+             SectionPart(lid, LID, LID_EDGE)]
+    top = g.top_z + cfg.lid_head + LIFT
+    hook_top = top + cfg.hook_height
+    xr = cfg.cut_diameter / 2
+    mid = (g.shoulder_z + g.battery_top_z) / 2
+    labels = [
+        ("gancio", (-cfg.hook_width / 2 - cfg.hook_rod_diameter / 2, hook_top - 4),
+         (-r + 6, hook_top - 1)),
+        ("coperchio a vite", (xr - cfg.lid_wall / 2, top - 2), (xr + 4, top + 3)),
+        ("cupolina", (cfg.dome_diameter / 4, g.top_z + LIFT - cfg.dome_height / 2),
+         (xr + 4, g.top_z + LIFT - 3)),
+        ("tappo filettato", (xr - cfg.lid_wall - cfg.thread_clearance - 0.5, g.top_z - 1.5),
+         (xr + 4, g.top_z - 7)),
+        ("palla", (math.sqrt(r**2 - (g.cut_z - 12) ** 2) - 0.8, g.cut_z - 12),
+         (r - 4, g.cut_z - 17)),
+        ("pila CR123A", (cfg.battery_diameter / 4, mid), (r - 14, mid - 8)),
+        ("lamierina", (xs, mid + 6), (-r + 1, mid + 12)),
+        ("LED", (-cfg.led_offset, g.led_tip_z + 2), (-r + 8, g.led_tip_z - 1)),
+    ]
+    window = (-r - 1, r + 13, g.led_tip_z - 4, hook_top + 3)
+    return section_picture(parts, window, labels, width, height, background,
+                           "sezione, coperchio sollevato, misure predefinite")
+
+
+def _battery_lid(cfg: battery_cap.BatteryCapConfig) -> LidResult:
+    lid, battery_mm3 = battery_cap.make_lid(cfg)
+    gap = cfg.battery_top_gap - cfg.dome_height
+    return LidResult(lid, {"lid/battery": battery_mm3}, [
+        (f"diameter {cfg.cut_diameter:g}, dome {cfg.dome_diameter:g} x {cfg.dome_height:g} "
+         f"({gap:.2f} mm above the battery when tight), hook {cfg.hook_width:g} mm wide, "
+         f"{cfg.hook_height:g} high"),
+        (f"{cfg.thread_turns:g} turns of thread, {cfg.lid_height:.2f} mm high without the "
+         "hook"),
+        ("print it upright (skirt on the bed, hook up) with support only inside the "
+         "skirt, under the ceiling and the dome")])
+
+
+CR123A = CapModel(
+    key="cr123a",
+    title="Pila CR123A e LED (luce di Batte), coperchio interruttore",
+    hint="Per la luce di Batte: pila CR123A con il + in basso, LED da 5 mm in fondo e "
+         "lamierina che sale lungo la pila. La palla viene tagliata in cima e stampata "
+         "insieme al tappo filettato, con il tubo della pila che pende dentro e il LED che "
+         "esce dal fondo. Il coperchio a vite fa da interruttore: avvitato a fondo, la "
+         "cupolina sotto preme la lamierina sul − della pila (acceso); allentato, spento. "
+         "Il coperchio è pieno, col gancio di Batte sopra per appendere la palla; si "
+         "stampa dritto (gonna sul piatto) col supporto solo dentro. Dentro, le misure sono "
+         "quelle di Batte; fuori, taglio e filetto sono larghi come nel modello con la "
+         "lucina a vite. Il coperchio è uguale per tutte le palle.",
+    about="CR123A battery + 5 mm LED (Batte's light): battery tube hanging inside, "
+          "integral threaded cap as wide as screw-lid's + screw lid whose dome presses the "
+          "contact strip (tight = on), hook on top",
+    config=battery_cap.BatteryCapConfig,
+    defaults_file=battery_cap.DEFAULTS_FILE,
+    labels={
+        "cut_diameter": ("Diametro taglio (mm)", ("Diametro del taglio in cima = diametro "
+                         "del coperchio.")),
+        "battery_diameter": ("Diametro pila", "Diametro della pila CR123A."),
+        "battery_length": ("Lunghezza pila", "Lunghezza della pila, bottoncino + compreso."),
+        "nub_height": ("Bottoncino +", "Quanto sporge il bottoncino + della pila."),
+        "led_diameter": ("Diametro LED", "Diametro del corpo del LED (tondo da 5 mm)."),
+        "led_flange_diameter": ("Diametro tesa LED", ("Diametro della tesa, il bordino alla "
+                                "base del LED.")),
+        "led_flange_height": ("Altezza tesa LED", "Altezza della tesa del LED."),
+        "led_length": ("Lunghezza LED", "Corpo del LED sotto la tesa (cupola compresa)."),
+        "battery_top_gap": ("Pila sotto la cima", ("Quanto sta la cima della pila sotto la "
+                            "cima del disco: spazio per le pieghe della lamierina e la "
+                            "cupolina.")),
+        "battery_clearance": ("Gioco pila", "Gioco intorno alla pila, per lato."),
+        "strip_thickness": ("Spessore lamierina", ("Lamierina che sale lungo la pila: il "
+                            "foro è più largo di tanto.")),
+        "tube_wall": ("Parete tubo", "Parete del tubo della pila."),
+        "mouth_chamfer": ("Smusso imbocco", "Smusso a 45° all'imbocco del foro della pila."),
+        "cone_flat_diameter": ("Fondo del cono", ("Fondo piatto del cono a 45° sotto la "
+                               "pila, dove sta la sede del LED.")),
+        "led_drop": ("LED sotto la pila", ("Distanza tra la spalla della pila e la cima della "
+                     "tesa del LED (lì si piega la gamba −).")),
+        "led_clearance": ("Gioco LED", "Gioco radiale della sede (tesa) e del foro (corpo)."),
+        "led_floor": ("Fondo sotto il LED", ("Fondo del tubo sotto la tesa, col foro da cui "
+                      "esce il LED.")),
+        "led_offset": ("Spostamento LED", ("LED spostato dall'asse così che la gamba + stia "
+                       "sotto il bottoncino + della pila.")),
+        "leg_slot_width": ("Fessura gamba −", "Larghezza della fessura della gamba − piegata."),
+        "solder_pocket_width": ("Tasca saldatura", ("Larghezza della tasca alla parete per la "
+                                "saldatura tra gamba − e lamierina.")),
+        "base_thickness_cap": ("Base interna", ("Base piatta sotto il taglio che unisce tubo, "
+                               "tappo e parete.")),
+        "thread_turns": ("Giri filetto", ("Giri di filetto sul disco sopra il taglio (sulla "
+                         "sua cima batte il coperchio), da 2 a 4. Il coperchio si allenta per "
+                         "spegnere e deve tenere la palla appesa: si sfila dopo circa 0,3 giri "
+                         "meno di questi. Ogni giro alza il disco e il coperchio di un passo; "
+                         "accanto, l'altezza esterna del coperchio senza gancio.")),
+        "thread_pitch": ("Passo filetto", "Passo del filetto."),
+        "thread_depth": ("Profondità filetto", "Profondità del filetto (fianchi a 45°)."),
+        "thread_root": ("Filetto alla base", "Larghezza del filetto alla base."),
+        "thread_tip": ("Filetto in cima", "Larghezza del filetto in cima."),
+        "thread_clearance": ("Gioco filetto", ("Gioco radiale tra filetto del tappo e del "
+                             "coperchio.")),
+        "lid_wall": ("Parete coperchio", "Parete della gonna del coperchio."),
+        "axial_clearance": ("Gioco assiale", ("Gioco tra gonna del coperchio e piano di "
+                            "taglio.")),
+        "lid_head": ("Testa coperchio", ("Spessore della testa piena del coperchio, su cui "
+                     "sta il gancio.")),
+        "dome_diameter": ("Diametro cupolina", ("Cupolina liscia sotto il coperchio che "
+                          "preme la lamierina sulla pila.")),
+        "dome_height": ("Altezza cupolina", ("Altezza della cupolina: a coperchio stretto "
+                        "resta (pila sotto la cima − questa) sopra la pila.")),
+        "hook_rod_diameter": ("Spessore gancio", ("Diametro del tondino del gancio per "
+                              "appendere la palla.")),
+        "hook_width": ("Larghezza foro gancio", "Larghezza dell'apertura tra le gambe del gancio."),
+        "hook_height": ("Altezza gancio", ("Altezza del gancio sopra la testa del coperchio "
+                        "(base compresa).")),
+        "lid_fillet": ("Raccordo coperchio", ("Raccordo sul bordo esterno in cima alla testa; "
+                       "0 = nessuno.")),
+    },
+    section_titles={"cut": "Taglio", "battery": "Pila e LED (misure)",
+                    "tube": "Tappo e tubo della pila", "thread": "Filetto",
+                    "lid": "Coperchio (uguale per tutte le palle)"},
+    add_cap=battery_cap.add_battery_cap,
+    preview=_battery_preview,
+    make_lid=_battery_lid,
+    picture=_battery_picture,
+    ranges={"thread_turns": (battery_cap.TURNS_MIN, battery_cap.TURNS_MAX, 0.25)},
+    readouts={"thread_turns": lambda c: (
+        "coperchio: —" if c is None else f"coperchio alto {c.lid_height:.2f} mm senza gancio")},
+    lid_only=battery_cap.LID_ONLY,
+    lid_shared=battery_cap.LID_SHARED,
+    lid_file="lid_cr123a.stl",
+)
+
+CAP_MODELS: dict[str, CapModel] = {m.key: m for m in (SCREW_LID, CR123A)}
 DEFAULT_CAP_MODEL = next(iter(CAP_MODELS))
 
 
@@ -363,6 +580,8 @@ def _check(m: CapModel) -> None:
     bad = (names ^ set(m.labels)) | (names ^ toml) | (set(m.lid_only + m.lid_shared) - names)
     if bad:
         raise RuntimeError(f"cap model {m.key}: parameters out of sync: {sorted(bad)}")
+    if (set(m.ranges) | set(m.readouts)) - names:
+        raise RuntimeError(f"cap model {m.key}: ranges/readouts of unknown parameters")
     if m.make_lid is None and m.lid_params():
         raise RuntimeError(f"cap model {m.key}: lid parameters but no lid")
 

@@ -60,7 +60,9 @@ prints the matching litho-lid command. Defaults in
 [`src/litho_sphere/cap_defaults.toml`](src/litho_sphere/cap_defaults.toml),
 options with `--help` on each command. This is the cap model `screw-lid`
 (the default); `--model KEY` picks another one, with its own options
-(models: `src/litho_sphere/cap_models.py`).
+(models: `src/litho_sphere/cap_models.py`): `--model cr123a` = a CR123A
+battery + 5 mm LED in a tube hanging inside, the lid presses the contact
+(tight = on), lid `output/lid_cr123a.stl` (solid, with a hook on top).
 
 ## Printing tips
 

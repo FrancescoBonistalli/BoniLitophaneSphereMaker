@@ -1,0 +1,64 @@
+# ===========================================================================
+#  Battery cap (litho-cap --model cr123a) — DEFAULT PARAMETERS
+# ===========================================================================
+#  A CR123A battery + 5 mm LED light, as Batte makes it (his notes and code:
+#  measurements kept as they are): the battery sits in a tube hanging inside
+#  the ball, + down on the LED's + leg; the LED's - leg is soldered to a thin
+#  strip running up the battery's side and folded over its - top. The screw
+#  lid has a small dome under its ceiling that presses the strip on the
+#  battery: lid tight = on, loose = off. The lid is solid with Batte's
+#  hanging hook on top, printed upright (skirt on the bed, support only
+#  inside under the ceiling). Batte's lid is 24.65 mm wide on a
+#  neck sticking out of the ball; here the outside is the screw-lid model's
+#  (cut 40 mm, same thread, but thread_turns 3 instead of 2, so the lid
+#  loosened to switch off still holds the hanging ball), so the ball
+#  starts from a wider cut. Everything that touches the light is placed
+#  from the disc top, where the lid bears.
+#  Units: mm. Ball diameter and wall are read from the input STL.
+# ---------------------------------------------------------------------------
+
+[cut]
+cut_diameter = 40.0   # outer diameter of the planar cut at the top = lid diameter
+
+[battery]
+battery_diameter    = 16.6   # CR123A diameter
+battery_length      = 34.3   # CR123A length, + nub included
+nub_height          = 1.0    # how far the + nub sticks out
+led_diameter        = 5.0    # LED body (5 mm round LED)
+led_flange_diameter = 5.8    # LED flange (rim at the base of the body)
+led_flange_height   = 1.0    # LED flange height
+led_length          = 7.6    # LED body below the flange (dome)
+
+[tube]
+battery_top_gap   = 2.1   # battery top below the disc top (strip folds + lid dome)
+battery_clearance = 0.3   # radial gap around the battery
+strip_thickness   = 0.05  # contact strip running along the battery (in the bore too)
+tube_wall         = 1.4   # wall of the battery tube
+mouth_chamfer     = 0.6   # 45 deg chamfer at the mouth of the battery bore
+cone_flat_diameter = 9.0  # flat bottom of the 45 deg cone under the battery
+led_drop          = 5.0   # LED flange top below the battery shoulder (- leg bent there)
+led_clearance     = 0.1   # radial gap of the LED seat (flange) and hole (body)
+led_floor         = 0.8   # tube floor under the LED flange, with the LED hole
+led_offset        = 1.27  # LED axis off the ball's axis: its + leg under the battery's +
+leg_slot_width    = 1.5   # slot for the bent - leg
+solder_pocket_width = 4.5 # pocket for the solder joint leg / strip, at the bore wall
+base_thickness_cap = 2.0  # flat inner base under the cut, joining tube, cap and wall
+
+[thread]
+thread_turns     = 3.0   # turns of thread on the disc above the cut, 2..4 (the lid bears on its top)
+thread_pitch     = 2.0   # thread pitch
+thread_depth     = 0.8   # thread depth (45 deg flanks with the widths below)
+thread_root      = 1.8   # thread width at the root
+thread_tip       = 0.2   # thread width at the tip
+thread_clearance = 0.3   # radial gap between cap and lid threads
+
+[lid]
+lid_wall           = 1.2   # lid skirt wall
+axial_clearance    = 0.3   # gap between the lid skirt and the cut plane
+lid_head           = 3.0   # solid head above the disc top (the hook stands on it)
+dome_diameter      = 16.8  # smooth dome under the ceiling that presses the strip
+dome_height        = 1.5   # dome height (lid tight: battery_top_gap - this above the battery)
+hook_rod_diameter  = 2.5   # round rod of the hanging hook on top (Batte's)
+hook_width         = 6.3   # hook opening width (between the legs)
+hook_height        = 8.55  # hook height above the head (opening = this - rod - base)
+lid_fillet         = 1.0   # fillet on the head's outer top edge; 0 = none

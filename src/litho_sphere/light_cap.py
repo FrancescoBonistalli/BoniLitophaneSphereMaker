@@ -222,21 +222,25 @@ def _to_trimesh(m: mf.Manifold) -> trimesh.Trimesh:
 
 
 # ---------------------------------------------------------------- parts
+def inner_base(g) -> mf.Manifold:
+    """Flat inner base g.base_z..cut: solid of revolution bounded by the
+    sphere g.base_radius, which runs inside the wall (between its inner and
+    outer surface, measured), up to 1 mm above the cut so the final trim
+    makes one clean plane. g: any geometry with base_z, cut_z, base_radius."""
+    z1 = g.cut_z + 1
+    zs = np.linspace(g.base_z, z1, 41)
+    arc = np.stack([np.sqrt(g.base_radius**2 - zs**2), zs], -1)
+    prof = np.concatenate([[[0.0, g.base_z]], arc, [[0.0, z1]]])
+    return mf.Manifold.revolve(mf.CrossSection([prof]), _SEGMENTS * 2)
+
+
 def cap_parts(cfg: CapConfig, g: CapGeometry) -> dict[str, mf.Manifold]:
     """The pieces added to / removed from the ball, the lid and the reference light."""
     # Threaded disc; starts 0.5 mm under the cut, inside the base, so nothing is coplanar.
     disc = _helical(lambda u: g.cap_thread_root + _ridge(u, cfg),
                     g.cut_z - 0.5, g.top_z, g.cut_z, cfg.thread_pitch)
 
-    # Flat inner base Base_z..cut: solid of revolution bounded by the sphere
-    # base_radius, which runs inside the wall (between its inner and outer
-    # surface, measured), up to 1 mm above the cut so the final trim makes
-    # one clean plane.
-    z1 = g.cut_z + 1
-    zs = np.linspace(g.base_z, z1, 41)
-    arc = np.stack([np.sqrt(g.base_radius**2 - zs**2), zs], -1)
-    prof = np.concatenate([[[0.0, g.base_z]], arc, [[0.0, z1]]])
-    base = mf.Manifold.revolve(mf.CrossSection([prof]), _SEGMENTS * 2)
+    base = inner_base(g)
 
     e = g.housing_ext
     housing = _prism_xz([(cfg.flat_width / 2 + e, g.floor_z),
@@ -317,9 +321,10 @@ def measure_ball(mesh: trimesh.Trimesh) -> tuple[float, float, str | None]:
     raise ValueError("no smooth wall found: is this a ball made by litho-sphere?")
 
 
-def _join_and_check(mesh: trimesh.Trimesh, cfg: CapConfig, g: CapGeometry) -> list[str]:
-    """Measure where the base joins the wall (sets g.base_radius); check the
-    housing clears the wall; warn if the photo reaches the cap area."""
+def join_wall(mesh: trimesh.Trimesh, g) -> list[str]:
+    """Check the ball is closed above the cut, measure where the inner base
+    joins the wall (sets g.base_radius) and warn if the photo reaches the cap
+    area. g: any geometry with radius, inner_radius, cut_z, base_z."""
     v = mesh.vertices
     r = np.linalg.norm(v, axis=1)
     # A litho-sphere ball is closed: an apex vertex on the axis for the outer
@@ -334,13 +339,6 @@ def _join_and_check(mesh: trimesh.Trimesh, cfg: CapConfig, g: CapGeometry) -> li
         raise ValueError(f"the wall near the cut is only {r_out - r_in:.2f} mm thick")
     g.base_radius = float((r_in + r_out) / 2)
 
-    # Housing vs the inner wall below the base.
-    hd = math.hypot(cfg.body_width / 2 + g.housing_ext, cfg.light_thickness / 2 + g.housing_ext)
-    _, vi = _wall_vertices(mesh, g.floor_z, g.base_z)
-    vi = vi[(v[vi, 2] >= g.floor_z) & (v[vi, 2] <= g.base_z)]
-    if vi.size and np.hypot(v[vi, 0], v[vi, 1]).min() < hd + 0.5:
-        raise ValueError("the housing touches the inner wall: ball too small for the light")
-
     up = v[:, 2] > g.base_z
     relief = up.copy()
     relief[up] = ~((np.abs(r[up] - g.radius) < _TOL) | (np.abs(r[up] - g.inner_radius) < _TOL))
@@ -354,6 +352,18 @@ def _join_and_check(mesh: trimesh.Trimesh, cfg: CapConfig, g: CapGeometry) -> li
     msg += (f"from {lat(g.base_z):.0f} deg up it is covered inside by the cap base "
             "(no light through it); a lower --lat-max for the ball avoids this")
     return [msg]
+
+
+def _join_and_check(mesh: trimesh.Trimesh, cfg: CapConfig, g: CapGeometry) -> list[str]:
+    """join_wall, then check the housing clears the inner wall below the base."""
+    warnings = join_wall(mesh, g)
+    v = mesh.vertices
+    hd = math.hypot(cfg.body_width / 2 + g.housing_ext, cfg.light_thickness / 2 + g.housing_ext)
+    _, vi = _wall_vertices(mesh, g.floor_z, g.base_z)
+    vi = vi[(v[vi, 2] >= g.floor_z) & (v[vi, 2] <= g.base_z)]
+    if vi.size and np.hypot(v[vi, 0], v[vi, 1]).min() < hd + 0.5:
+        raise ValueError("the housing touches the inner wall: ball too small for the light")
+    return warnings
 
 
 @dataclass

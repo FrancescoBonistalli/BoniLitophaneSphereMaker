@@ -226,14 +226,45 @@ Italian warnings): preview.py only uses that; optional `picture(w, h, bg)`:
 static image under the GUI model list (screw-lid: `section_picture` = the
 y = 0 section of the manifold parts, default parameters, lid lifted `LIFT`,
 labels; ~0.3 s, so the GUI draws it only when the tab is shown,
-`_show_cap_picture`, cached per model and size — `test_cap_model_picture`) (`model_of(cfg)` finds the model
-from the parameter object). Models measure the ball on its mesh, so any model
+`_show_cap_picture`, cached per model and size — `test_cap_model_picture`);
+optional `ranges` (GUI field from/to/step, default 0..60 by 0.1) and
+`readouts` (param -> function(config or None) -> read-only text next to its
+field, `_cap_readouts`, updated on every change — `test_cap_readout`)
+(`model_of(cfg)` finds the model from the parameter object). Models measure the ball on its mesh, so any model
 fits any ball. `litho-cap/litho-lid --model KEY` (options parsed in two
 passes: the model's own), GUI list in the "Tappo luce" tab, presets
 `[cap] model`. `_check` at import: labels, toml and dataclass in sync.
 Adding a model: geometry module (like light_cap.py) + toml + a CapModel entry
 + tests (watertight cap, CLI). Tests: `test_cap_models`,
 `test_cli_other_model`, `test_jobs_and_preview_other_model`.
+Models: `screw-lid` and `cr123a` (sections below).
+
+## CR123A battery cap (`--model cr123a`, `battery_cap.py`)
+
+Batte's light (a friend's design; his notes, code and STLs were given in
+`tappo con luce Batte/`, not part of the package): CR123A battery + down in a
+tube hanging inside the ball, 5 mm LED in a seat at the tube bottom
+(`led_offset` 1.27 so its + leg is under the battery's +), - leg in a slot,
+soldered in a pocket to a 0.05 strip up the battery's side, over its - top.
+The lid's dome (16.8 x 1.5) presses the strip: tight = on. The light has
+no cord: solid lid (`lid_head` 3) with his hook on top (`_hook`, his
+"archetto tondo": rod 2.5, opening 6.3, 8.55 high, on a low round base),
+printed upright like his (`make_lid`: skirt rim on the bed, support only
+inside under the ceiling + dome; 45 deg `BED_CHAMFER` on the rim). **Inside = his
+measurements, placed from the disc top** (where the lid bears) exactly as he
+places them from his neck top (`test_light_placed_like_batte`; tube and lid
+centre (with the old cord tunnel) checked against his STLs: same volume to 0.01 mm3). **Outside =
+screw-lid's** (cut 40, same thread, lid as wide as the cut): the user asked
+for that instead of his 24.65 mm neck; but the disc height is a number of
+turns, `thread_turns` 2..4 (default 3; `cap_height` = turns x pitch, a
+property): the lid is loosened to switch off and must still hold the hanging
+ball (it comes off after cap_height - 0.65 mm of lift, ~turns - 0.3 turns;
+`test_thread_turns`); GUI readout = `lid_height` (outside, no hook). Shares light_cap's helpers
+(`measure_ball`, `join_wall`, `inner_base`, `_helical`, `_ridge`). The hook
+rod is one swept tube (rings along the path), not a union of sphere hulls:
+those overlap on the same sphere surfaces and left slivers whose vertices
+merge in float32 (non-watertight lid). Lid file
+`lid_cr123a.stl`. Tests: `tests/test_battery_cap.py`.
 
 ## Light cap (`litho-cap`, `light_cap.py`)
 

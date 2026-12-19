@@ -448,6 +448,41 @@ def test_cap_model_choice(tmp_path, monkeypatch, ring_model):
     assert seen["future"][0] == SCREW_LID.key and "modello tappo «x»" in seen["future"][1]
 
 
+def test_cap_readout(tmp_path, monkeypatch):
+    """CR123A "Giri filetto": 2..4 by 1/4 turn, with the lid's outside height
+    (no hook) shown read-only next to it, following the parameters."""
+    tk = pytest.importorskip("tkinter")
+
+    from litho_sphere import ui
+
+    seen = {}
+
+    def mainloop(self, n=0):
+        app = self.app
+        app.set_cap_model("cr123a")
+        p = app.cap_params["thread_turns"]
+        lab = app.cap_readouts[("cr123a", "thread_turns")]
+        seen["range"] = tuple(float(p.widgets[0].cget(k)) for k in ("from", "to", "increment"))
+        seen["texts"] = [lab.cget("text")]
+        for v in ("4", "2.5", "5"):
+            p.var.set(v)
+            seen["texts"].append(lab.cget("text"))
+        p.var.set("3")
+        app.cap_params["lid_head"].var.set("4")
+        seen["texts"].append(lab.cget("text"))
+        self.destroy()
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setattr(tk.Tk, "mainloop", mainloop)
+    try:
+        ui.run_gui(tmp_path)
+    except tk.TclError as e:
+        pytest.skip(f"no usable display: {e}")
+    assert seen["range"] == (2.0, 4.0, 0.25)
+    assert seen["texts"] == [f"coperchio alto {h} mm senza gancio" if h else "coperchio: —"
+                             for h in ("8.70", "10.70", "7.70", None, "9.70")]
+
+
 def test_info_popups(tmp_path, monkeypatch):
     """Explanations: each parameter has an "ⓘ" that opens a floating popup
     (click again, click elsewhere or Esc closes it)."""

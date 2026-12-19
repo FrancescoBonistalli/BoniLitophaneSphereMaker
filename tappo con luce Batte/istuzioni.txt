@@ -1,0 +1,58 @@
+Ciao Boni,
+
+come detto, qui c'è tutto quello che serve per mettere nel tuo generatore la mia luce a pila: collo, alloggio di pila e LED, tappo. Le lucine (LED con la lamierina già saldata) te le preparo io; le pile sono le CR123A Amazon Basics che hai ordinato.
+
+Allegati
+
+    sezione-luce-cr123a.png: sezione della pallina montata, particolari del tappo, della pila e del LED, e come si stampa.
+    tappo-decorato.png: il tappo che uso io, montato, in sezione e come si stampa.
+    luce-cr123a_stl-e-codice.zip:
+        collo-e-tubo-pila-cr123a_da-appesa_origine-centro-sfera.stl: collo filettato + tubo della pila con la sede del LED, già in posizione. Origine = centro della sfera, Z in su con la pallina appesa. Si unisce alla tua sfera Ø80 (unione booleana, un solido solo) e si fora il guscio col Ø17,25 della pila. Intorno al collo c'è un anellino del mio guscio liscio (raggio 38-40, fino a 12 mm dall'asse).
+        tappo-cr123a-decorato.stl: tappo decorato con l'archetto per il cordino, già orientato per la stampa (gonna sul piatto).
+        tappo-cr123a-semplice-buchini.stl: versione liscia con due fori per il cordino, già orientata (testa sul piatto).
+        genera_pallina.py e tappo_decorato.py: il mio codice. La luce sta nelle costanti L2_* (righe 108-153) e nelle funzioni l2_quote(), profilo_filetto(), _anelli_cr123a(), tappo_cr123a(), tubo_cr123a(), pallina_cr123a(). Serve manifold3d.
+
+Quote (mm; z = altezza sopra il centro della sfera con la pallina appesa; sfera Ø80 fuori)
+
+Collo
+
+    Cima del collo a z 44,75: sporge circa 6 mm dal guscio.
+    Foro della pila Ø17,25 (pila Ø16,6 + 0,3 di gioco per lato + lamierina), smusso 0,6 × 45° all'imbocco.
+    Filetto esterno destro a un principio: passo 2,5, profondità 1,0, trapezoidale con fianchi a 45°, piatto di 0,25 in cresta e al fondo. Fondo Ø20,05, cresta Ø22,05. Va dal guscio alla cima del collo (circa 2,4 giri).
+
+Tubo della pila (dentro la pallina, tutt'uno col guscio)
+
+    Esterno Ø20,05, dalla cima del collo giù fino a z 2,55.
+    Foro Ø17,25 fino a z 9,675, poi cono a 45° fino a un fondo piatto Ø9 a z 5,55.
+    Pila col + in basso: la spalla appoggia sul cono a z 9,35, la cima (−) sta a z 42,65, cioè 2,1 sotto la cima del collo.
+
+Sede del LED (5 mm tondo, in fondo al tubo, rivolto in basso)
+
+    Asse del LED spostato di 1,27 dall'asse della pallina, verso −X: così la gamba + sta sull'asse, sotto il bottoncino della pila.
+    Sede Ø6 dal cono fino a z 3,35: lì appoggia la tesa del LED.
+    Foro per la cupola Ø5,2 da z 3,35 a z 2,55 (fondo spesso 0,8), svasato sotto di 0,7 a 45°.
+    Fessura per la gamba − piegata: larga 1,5, fondo a z 4,35, da x −1,27 a x −5,0.
+    Tasca della saldatura: larga 4,5, fondo a z 3,85, da x −3,25 fino a x −8,8 (0,2 dentro la parete del foro).
+
+Tappo (l'interno è uguale nei due tappi)
+
+    Filetto femmina con lo stesso profilo e 0,3 di gioco radiale: Ø20,65 sulle creste, Ø22,65 in fondo alla cava.
+    Gonna profonda 6,05 dal bordo al soffitto. Il soffitto fa battuta sulla cima del collo; il bordo della gonna resta a z 38,7, cioè 0,65 sopra il guscio.
+    Sotto il soffitto una cupolina liscia (mezzo ellissoide Ø16,8 × 1,5): a tappo stretto resta 0,6 sopra la pila e preme la lamierina sul −.
+    Fuori: gonna Ø24,65. Decorato: Ø25,85 × 19,0 con l'archetto. Semplice: Ø24,65 × 11,55, testa piena da 5,5 con due buchini Ø5 a interasse 12 e il tunnel per il cordino.
+
+Come fa contatto
+
+    La gamba + del LED, tagliata corta, tocca il bottoncino + della pila.
+    La gamba − è piegata a L nella fessura e saldata nella tasca a una lamierina da 0,05 mm, che sale lungo il fianco della pila e si piega sopra il −.
+    Tappo stretto = acceso, tappo allentato = spento.
+    LED bianco 5 mm senza resistenza (bianco freddo o caldo: dimmi quali vuoi).
+
+Stampa
+
+    Pallina col collo sul piatto, brim attaccato (distanza brim-oggetto 0), strato 0,08.
+    Supporti solo dentro il tubo della pila (ad albero dal piatto, soglia 25°), blocco supporti su tutto il resto.
+    Tappo decorato dritto, con il supporto solo dentro la gonna sotto il soffitto. Tappo semplice con la testa sul piatto, senza supporti.
+    Guscio, collo e tubo devono essere un solido unico.
+
+Se ti manca una quota o ti serve un altro formato dimmelo.

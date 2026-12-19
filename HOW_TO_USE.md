@@ -20,7 +20,8 @@ The **–** / **□** buttons on the right of *Tappo luce* and *Genera* reduce
 that section to its title row (it stays in its place, at the bottom; the
 tabs get the room) or expand it again; the choice is remembered.
 **Avanzate → Tappo luce** starts with **Modello**, the list of cap +
-light-housing models (for now one: *Lucina a batteria, coperchio a vite*);
+light-housing models (*Lucina a batteria, coperchio a vite* and *Pila CR123A e
+LED (luce di Batte), coperchio interruttore*, see below);
 every model fits every ball and has its own measurements, shown under the
 list after a picture of the model (a section with the default measurements:
 ball, cap, light housing, the light, the lid lifted). The chosen model is
@@ -63,6 +64,33 @@ cut away and from 55° it is backed by the cap's inner base (default
 This is the cap model `screw-lid`, the default; `--model KEY` on both
 commands picks another one (the list is in `--help`), each with its own
 options: `uv run litho-cap --model KEY --help`.
+
+### CR123A battery + LED (Batte's light): `--model cr123a`
+
+For Batte's light: a CR123A battery (+ down), a 5 mm LED at the bottom and a
+thin metal strip soldered to the LED's − leg, running up the battery's side
+and folded over its − top. The ball gets a tube for the battery hanging inside
+(the LED pokes out of its bottom); the screw lid is the switch: screwed tight,
+the small dome under it presses the strip on the battery (on), loosened, off.
+The light has no cord: the lid is solid, with Batte's hook on top to hang
+the ball.
+
+```bash
+uv run litho-cap output/photo.stl --model cr123a   # every ball
+uv run litho-lid --model cr123a                     # once -> output/lid_cr123a.stl
+```
+Inside (battery, cone, LED seat, slot, solder pocket, dome) and the hook the
+measurements are Batte's, placed from the disc top where the lid bears, as he
+places them from his neck top; outside it is as wide as the screw-lid model
+(cut 40 mm, same thread), not his narrow neck, so the ball starts from a
+wider cut. The thread is set in turns (*Giri filetto*, 2 to 4, default 3;
+next to it the GUI shows the lid's height without the hook): you loosen the
+lid to switch off and it must still hold the hanging ball; it comes off
+after about 0.3 turns less than that (2.7 with 3). Print the ball upside down like the other model (Batte: supports
+only inside the battery tube); the lid upright like Batte's (skirt on the
+bed, hook up), with support only inside the skirt, under the ceiling and
+the dome. Defaults in
+[`src/litho_sphere/battery_cap_defaults.toml`](src/litho_sphere/battery_cap_defaults.toml).
 
 The photo's top edge (cap side) doesn't end with a step: dark relief there
 rises as a ramp, at `--top-edge-angle` (default 30°) above horizontal when
