@@ -12,7 +12,10 @@ the cap, warnings below the ball; tone, mesh and cap settings appear with
 another ball (the photo is not part of it). An orange **↺** next to a field
 means it differs from its reference value: click it to put back only that
 field, as in the settings picked from the list or, with none picked, the
-default (the pointer resting on it says which value). Different photos around the
+default (the pointer resting on it says which value). Once settings are
+picked or saved, any change makes their name orange with **● modificate**
+next to it (the pointer on it lists what changed): save again to keep it.
+Different photos around the
 same ball: **Avanzate → Più foto** (see "Different photos" below). The
 mouse wheel only scrolls the panel: it never changes a number, a drop-down
 choice or the tab under the pointer (use the arrows, the keyboard or a click).

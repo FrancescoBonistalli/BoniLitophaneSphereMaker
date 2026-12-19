@@ -1214,6 +1214,99 @@ def test_multi_photo_presets(tmp_path, monkeypatch):
     assert seen["list_single"] == (["uno"], None, True)
 
 
+def test_preset_dirty_mark(tmp_path, monkeypatch, ring_model):
+    """Once a preset is loaded or saved, any change to what it saves (fields,
+    cap model and its fields, options, decoration, "Più foto" photos and their
+    settings) turns its name orange with "● modificate" (hover: what); undoing
+    the change or saving / loading clears it."""
+    tk = pytest.importorskip("tkinter")
+    from tkinter import simpledialog
+
+    from PIL import Image
+
+    from litho_sphere import ui
+
+    photos = tmp_path / "photos"
+    photos.mkdir()
+    for name in ("a.png", "b.png", "c.png"):
+        Image.fromarray(np.full((40, 60), 100, np.uint8)).save(photos / name)
+    seen = {}
+
+    def mainloop(self, n=0):
+        app = self.app
+
+        def mark():
+            self.update_idletasks()
+            return (app.dirty_mark["text"], str(app.preset_box["style"]),
+                    app.dirty_items())
+
+        dia = app.params["diameter"]
+        dia.var.set("70")
+        seen["no_preset"] = mark()
+        monkeypatch.setattr(simpledialog, "askstring", lambda *a, **k: "uno")
+        app.save_preset()
+        seen["saved"] = mark()
+        dia.var.set("75")
+        app.params["edge_fade"].var.set("2")
+        seen["field"] = mark()
+        dia.var.set("70.0")
+        app.params["edge_fade"].var.set("0")
+        seen["undone"] = mark()
+        app.flip.set(False)
+        app.use_deco.set(True)
+        seen["options"] = mark()[2]
+        app.flip.set(True)
+        app.use_deco.set(False)
+        app.set_cap_model(ring_model.key)
+        seen["model"] = mark()[2]
+        app.set_cap_model("screw-lid")
+        seen["model_back"] = mark()[0]
+        app.cap_params["cut_diameter"].var.set("41")
+        seen["cap"] = mark()[2]
+        app.reset()
+        app.load_preset("uno")
+        seen["loaded"] = mark()
+
+        # "Più foto": the photos and their own settings.
+        app.multi.set(True)
+        app.on_multi()
+        for name in ("a.png", "b.png"):
+            app.add_slot(photos / name)
+        monkeypatch.setattr(simpledialog, "askstring", lambda *a, **k: "due")
+        app.save_preset()
+        seen["multi_saved"] = mark()[0]
+        app.slot_sel = 1
+        app._show_slots()
+        app.slot_params["shadows"].var.set("30")
+        seen["slot"] = mark()[2]
+        app.slot_params["shadows"].var.set("0")
+        seen["slot_back"] = mark()[0]
+        app.add_slot(photos / "c.png")
+        seen["photos"] = mark()[2]
+        self.destroy()
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setattr(tk.Tk, "mainloop", mainloop)
+    try:
+        ui.run_gui(tmp_path)
+    except tk.TclError as e:
+        pytest.skip(f"no usable display: {e}")
+    clean = ("", "TCombobox", [])
+    assert seen["no_preset"] == clean and seen["saved"] == clean
+    assert seen["field"] == ("● modificate", "Dirty.TCombobox",
+                             ["Sfumatura bordi (mm)", "Diametro (mm)"])
+    assert seen["undone"] == clean
+    assert seen["options"] == ["capovolta", "decorazione"]
+    assert seen["model"] == ["modello del tappo"]
+    assert seen["model_back"] == ""
+    assert seen["cap"] == ["Diametro taglio (mm)"]
+    assert seen["loaded"] == clean
+    assert seen["multi_saved"] == ""
+    assert seen["slot"] == ["foto 2: Ombre (%)"]
+    assert seen["slot_back"] == ""
+    assert seen["photos"] == ["elenco foto"]
+
+
 def test_field_reset_arrows(tmp_path, monkeypatch, ring_model):
     """"↺" next to each field: shown only when the value differs from its
     reference (the active preset's value, else the default), puts back only

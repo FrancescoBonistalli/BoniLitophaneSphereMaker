@@ -9,7 +9,8 @@ in a subprocess, with their output in the log. Files go to output/.
 Named settings ("Impostazioni"): every parameter + the cap options saved as
 presets/<name>.toml in the work folder, to reuse them for other balls. With
 "Più foto" on, presets also hold each photo's settings ([photo.1], …) and
-only those presets are listed.
+only those presets are listed. Once one is loaded or saved, any change to
+what it holds turns its name orange with "● modificate" (dirty_items).
 
 "Più foto" (advanced tab): different photos around the ball, one equal
 sector each, every photo with its own position / crop / tone settings
@@ -65,6 +66,10 @@ TOOLTIP_MS = 400  # pointer still on a symbol button this long: its name pops up
 TONE_KEYS = ("gamma", "contrast", "shadows", "invert")  # PHOTO_KEYS in the "Tono" box
 PRESETS_DIR = "presets"  # named settings, in the work folder
 PRESET_OPTIONS = ("use_cap", "flip", "keep_ball", "use_deco")  # GUI checkboxes saved with a preset
+# Their names in the list of unsaved changes ("● modificate").
+DIRTY_OPTIONS = {"use_cap": "tappo", "flip": "capovolta",
+                 "keep_ball": "tieni anche la palla senza tappo",
+                 "use_deco": "decorazione", "decoration": "immagine decorazione"}
 DEFAULT_DECORATION = f"{DECORATIONS_DIR}/{next(iter(DECORATIONS))}"  # the snowflake
 PHOTO_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".gif"}
 
@@ -565,9 +570,21 @@ def run_gui(workdir: Path) -> None:
             ttk.Label(top, text="Impostazioni").grid(row=0, column=0, sticky="w",
                                                      padx=(0, 4), pady=(0, 4))
             self.preset_var = tk.StringVar()
-            self.preset_box = ttk.Combobox(top, textvariable=self.preset_var,
+            cell = ttk.Frame(top)
+            cell.grid(row=0, column=1, sticky="ew", padx=4, pady=(0, 4))
+            self.preset_box = ttk.Combobox(cell, textvariable=self.preset_var,
                                            state="readonly")
-            self.preset_box.grid(row=0, column=1, sticky="ew", padx=4, pady=(0, 4))
+            self.preset_box.pack(side="left", fill="x", expand=True)
+            # Shown while the values differ from the active preset (_update_dirty).
+            self.saved_state: dict | None = None
+            self.dirty_mark = ttk.Label(cell, text="", foreground="#c25a00", cursor="hand2")
+            self.dirty_mark.pack(side="left", padx=(4, 0))
+            self._tooltip(self.dirty_mark, lambda: (
+                "Modificate rispetto alle impostazioni salvate: "
+                + ", ".join(self.dirty_items()) + ". Salva… per tenerle."
+                if self.dirty_items() else ""))
+            style = ttk.Style(root)
+            style.map("Dirty.TCombobox", foreground=[("readonly", "#c25a00")])
             self.preset_box.bind("<<ComboboxSelected>>", lambda e: self.load_preset())
             ttk.Button(top, text="Salva…", command=self.save_preset).grid(
                 row=0, column=2, pady=(0, 4))
@@ -727,6 +744,11 @@ def run_gui(workdir: Path) -> None:
             sb.pack(side="right", fill="y")
             self.collapsed &= set(self.panels)
             self._layout_panels()
+            # Saved with a preset but not redrawing the preview: check them too
+            # (after_idle: once the other traces, e.g. the model's fields, ran).
+            for var in (*(getattr(self, k) for k in PRESET_OPTIONS), self.deco_var,
+                        self.cap_model_var):
+                var.trace_add("write", lambda *a: self._queue_dirty())
             self._built = True
             self._refresh_resets()
             self.show_advanced(save=False)
@@ -1878,7 +1900,73 @@ def run_gui(workdir: Path) -> None:
 
         def _set_active_preset(self, preset: dict | None) -> None:
             self.active_preset = preset
+            self.saved_state = self._state() if preset else None
             self._refresh_resets()
+            self._update_dirty()
+
+        # ------------------------------------------------------------ unsaved changes
+        def _state(self) -> dict:
+            """Everything a preset saves, as values (an invalid field: its text),
+            to tell whether the window still matches the active preset."""
+            def val(s: Spec, raw):
+                try:
+                    return Param.parse(s, raw)
+                except ValueError:
+                    return ("?", raw)
+
+            state = {
+                "sphere": {k: val(p.spec, p.var.get()) for k, p in self.params.items()},
+                "model": self.cap_model().key,
+                "cap": {k: val(p.spec, p.var.get()) for k, p in self.cap_params.items()},
+                "options": self.options(),
+            }
+            if self.multi.get():
+                state["photos"] = [
+                    (sl["path"], {k: val(self.slot_params[k].spec, v)
+                                  for k, v in sl["raw"].items()}) for sl in self.slots]
+            return state
+
+        def dirty_items(self) -> list[str]:
+            """What differs from the active preset as loaded / saved ([] = nothing
+            or no preset)."""
+            if self.saved_state is None:
+                return []
+            old, new = self.saved_state, self._state()
+            out = [self.params[k].spec.label for k in new["sphere"]
+                   if new["sphere"][k] != old["sphere"].get(k)]
+            if new["model"] != old["model"]:
+                out.append("modello del tappo")
+            else:
+                out += [self.cap_params[k].spec.label for k in new["cap"]
+                        if new["cap"][k] != old["cap"].get(k)]
+            out += [DIRTY_OPTIONS.get(k, k) for k in new["options"]
+                    if new["options"][k] != old["options"].get(k)]
+            photos_old, photos_new = old.get("photos"), new.get("photos")
+            if photos_old is not None or photos_new is not None:
+                if [p for p, _ in photos_old or []] != [p for p, _ in photos_new or []]:
+                    out.append("elenco foto")
+                else:
+                    for i, ((_, a), (_, b)) in enumerate(zip(photos_old, photos_new), 1):
+                        out += [f"foto {i}: {self.slot_params[k].spec.label}"
+                                for k in b if a.get(k) != b[k]]
+            return out
+
+        def _queue_dirty(self) -> None:
+            """_update_dirty once the change is complete (the other traces of the
+            same change ran: a photo's field stored, the model's fields shown)."""
+            if not getattr(self, "_dirty_queued", False):
+                self._dirty_queued = True
+                self.root.after_idle(self._update_dirty)
+
+        def _update_dirty(self) -> None:
+            """Preset name in orange + "● modificate" while the values differ
+            from the active preset (so it needs saving)."""
+            self._dirty_queued = False
+            if not hasattr(self, "dirty_mark"):
+                return
+            dirty = bool(self.dirty_items())
+            self.dirty_mark.configure(text="● modificate" if dirty else "")
+            self.preset_box.configure(style="Dirty.TCombobox" if dirty else "TCombobox")
 
         def _slider(self, parent, p: Param):
             lo, hi, step = p.spec.rng
@@ -2178,6 +2266,8 @@ def run_gui(workdir: Path) -> None:
             """Redraw after `delay` ms. Parameters debounce (typing "80" doesn't
             draw "8" first); view sliders throttle: a frame as soon as the
             previous one is done, also while the mouse keeps moving."""
+            if not throttle:  # a value changed (view sliders: never)
+                self._queue_dirty()
             if self._pending is not None:
                 if throttle:
                     return

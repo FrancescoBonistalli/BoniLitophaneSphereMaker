@@ -216,7 +216,12 @@ unless "Tieni anche la palla senza tappo". Named settings ("Impostazioni"):
 unknown keys ignored and listed in the status. "Più foto" presets add
 [photo.1], [photo.2], … (PHOTO_KEYS + `file` = name when saved); the preset
 list shows only them with the switch on, only the others with it off
-(`list_presets(multi=)`); loaded ones go to the slots by position, also to
+(`list_presets(multi=)`); unsaved changes: `_set_active_preset` snapshots
+`_state()` (every saved value, model, options, "Più foto" paths + raw
+settings) as `saved_state`; `dirty_items()` = what differs, shown as the
+preset name in orange (`Dirty.TCombobox`) + "● modificate" (hover: the
+list), updated on idle (`_queue_dirty`, from `schedule_preview` and the
+option vars' traces) — `test_preset_dirty_mark`; loaded ones go to the slots by position, also to
 slots added later (`multi_preset`, `add_slot`), sector = 360/N saved so
 `_resector` adapts full-width photos; "Mostra lista file originale"
 (`toggle_original`) shows the saved file list read-only in the list box, each
