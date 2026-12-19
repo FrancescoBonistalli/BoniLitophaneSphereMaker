@@ -112,8 +112,9 @@ def test_invalid_config_rejected():
 
 
 def test_image_not_mirrored_from_outside():
-    """Left half black, right half white: seen from outside at lon_center (+x,
-    looking towards -x with z up) the viewer's right is +y and must be thin."""
+    """Left half black, right half white: seen from outside at lon_center
+    (phi = 0, looking at the centre with z up) the viewer's right is
+    increasing phi and must be thin."""
     from litho_sphere.sphere.mapping import ThicknessField
 
     img = np.zeros((40, 160), dtype=np.float32)
@@ -126,6 +127,26 @@ def test_image_not_mirrored_from_outside():
     left = t[(lon > 320) & (lon < 350)]  # -y side
     assert right.max() == pytest.approx(cfg.min_thickness)
     assert left.min() == pytest.approx(cfg.max_thickness)
+
+
+def test_photo_faces_the_front_in_the_stl():
+    """The face at lon_center (the GUI's start view) points to -y, the front
+    view of slicers/viewers, not mirrored (viewer's right = +x); the print
+    orientation (flip, upside down) keeps it in front."""
+    from litho_sphere.caps.screw_lid.light_cap import flip_for_printing
+
+    img = np.zeros((40, 160), dtype=np.float32)
+    img[:, 80:] = 1.0  # left half black = stands out
+    cfg = SphereConfig(diameter=60, resolution=1.0, faces=1, lon_span=90)
+    mesh = build_sphere(img, cfg)
+    for m, right in ((mesh, 1.0), (flip_for_printing(mesh), -1.0)):
+        v = m.vertices - [0.0, 0.0, m.vertices[:, 2].max() - cfg.radius
+                          if m is not mesh else 0.0]
+        black = v[np.linalg.norm(v, axis=1) > cfg.radius + 0.3]
+        assert len(black) > 50
+        assert (black[:, 1] < 0).all() and black[:, 1].mean() < -0.5 * cfg.radius  # front
+        assert (black[:, 0] * right < 0.5).all()  # viewer's left (upright)
+        assert black[:, 0].mean() * right < -3
 
 
 @pytest.mark.parametrize(

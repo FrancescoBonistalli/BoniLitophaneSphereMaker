@@ -27,6 +27,11 @@ from litho_sphere.sphere.mapping import (
 
 RadiusFn = Callable[[np.ndarray, np.ndarray], np.ndarray]
 
+# Direction (azimuth, deg) of phi = 0 in the STL: -y, the front view of slicers
+# and STL viewers, so the face shown by the GUI's start view (lon_center) is
+# the one in front when the file is opened.
+FRONT_AZIMUTH = -90.0
+
 
 def stitch(top: int, n_top: int, bot: int, n_bot: int) -> np.ndarray:
     """Triangles joining ring `top` (smaller theta) to ring `bot`.
@@ -67,7 +72,8 @@ class _Surface:
         theta, phi = layout.flat_angles()
         r = radius_fn(theta, phi)
         st = np.sin(theta)
-        pts = [np.stack([r * st * np.cos(phi), r * st * np.sin(phi), r * np.cos(theta)], -1)]
+        az = phi + np.radians(FRONT_AZIMUTH)
+        pts = [np.stack([r * st * np.cos(az), r * st * np.sin(az), r * np.cos(theta)], -1)]
 
         offs = offset + layout.offsets
         counts = layout.counts

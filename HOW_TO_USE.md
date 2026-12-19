@@ -146,6 +146,9 @@ All default values in one file: [`src/litho_sphere/sphere/defaults.toml`](src/li
 
 The ball has 2 faces of 180° (front and back); the same photo is printed,
 centred, on each. `--faces 1` = single photo, `--faces 3` = three copies, etc.
+The first face (`--lon-center`, the one the GUI preview shows at start) is
+the front of the STL (towards -Y): a slicer or viewer shows it from the front,
+upside down with `--flip`.
 
 ## Different photos
 

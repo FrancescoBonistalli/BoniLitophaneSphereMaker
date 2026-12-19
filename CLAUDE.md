@@ -31,6 +31,10 @@ Output format: binary **STL**.
 - Units: **mm** for lengths, **degrees** in config/CLI (radians internally).
 - Sphere coordinates: z up; `theta` = polar angle (0 = top pole, π = bottom),
   `phi` = azimuth in [0, 2π), no duplicated seam column (indices wrap).
+- In the STL, phi = 0 (lon_center's face, the GUI's start view) points to -y
+  (`mesh.FRONT_AZIMUTH`): the front view of slicers/viewers. `flip_for_printing`
+  turns 180 deg about y, so the flipped ball keeps it in front —
+  `test_photo_faces_the_front_in_the_stl`.
 - Image placement is equirectangular: longitude → column, latitude → row.
 - **Faces**: the ball is split into `faces` sectors of `360/faces` deg
   (default 2 → front + back, 180 deg each); the photo is repeated, centred,

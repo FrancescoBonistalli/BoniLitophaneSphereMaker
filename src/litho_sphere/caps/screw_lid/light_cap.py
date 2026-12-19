@@ -439,7 +439,8 @@ def make_lid(cfg: CapConfig | None = None) -> tuple[trimesh.Trimesh, float]:
 
 
 def flip_for_printing(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
-    """Upside down (180 deg about x), resting on z = 0."""
-    v = mesh.vertices * np.array([1.0, -1.0, -1.0])
+    """Upside down (180 deg about y, so the ball's front, -y, stays in front),
+    resting on z = 0."""
+    v = mesh.vertices * np.array([-1.0, 1.0, -1.0])
     v[:, 2] -= v[:, 2].min()
     return trimesh.Trimesh(v, mesh.faces, process=False)
