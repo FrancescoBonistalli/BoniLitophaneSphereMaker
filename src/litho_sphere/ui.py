@@ -15,6 +15,10 @@ only those presets are listed.
 sector each, every photo with its own position / crop / tone settings
 (config.PHOTO_KEYS); Generate passes them as `--photo-param N KEY=VALUE`.
 
+"Decorazione" (panel under the tabs): a picture (decorations/…, e.g. the
+snowflake) between the photos, scaled to the room they leave free, with its
+own size and tone (SphereConfig deco_*); Generate passes `--decoration FILE`.
+
 `litho-ui --install-desktop` / `--uninstall-desktop`: applications-menu
 entry (desktop.py). Labels are in Italian (the user's language).
 """
@@ -34,7 +38,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from litho_sphere.caps.models import CAP_MODELS, DEFAULT_CAP_MODEL, LID_DIR, CapModel
-from litho_sphere.decorations import DECORATIONS_DIR
+from litho_sphere.decorations import DECORATIONS, DECORATIONS_DIR
 from litho_sphere.sphere.config import (
     PHOTO_KEYS,
     SphereConfig,
@@ -56,7 +60,8 @@ PARAM_PICTURE = (300, 170)  # CapModel.pictures at 100 % (px)
 TOOLTIP_MS = 400  # pointer still on a symbol button this long: its name pops up
 TONE_KEYS = ("gamma", "contrast", "shadows", "invert")  # PHOTO_KEYS in the "Tono" box
 PRESETS_DIR = "presets"  # named settings, in the work folder
-PRESET_OPTIONS = ("use_cap", "flip", "keep_ball")  # GUI checkboxes saved with a preset
+PRESET_OPTIONS = ("use_cap", "flip", "keep_ball", "use_deco")  # GUI checkboxes saved with a preset
+DEFAULT_DECORATION = f"{DECORATIONS_DIR}/{next(iter(DECORATIONS))}"  # the snowflake
 PHOTO_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".gif"}
 
 
@@ -135,6 +140,25 @@ SPHERE_SECTIONS: list[tuple[str, list[Spec]]] = [
     ]),
 ]
 
+# "Decorazione" panel: shown when the decoration is on (SphereConfig deco_*).
+DECO_SPECS: list[Spec] = [
+    Spec("deco_size", "Dimensione (%)", "Grandezza del disegno della decorazione (per "
+         "esempio il fiocco), in % del cerchio più grande che entra tra le foto: 100 = "
+         "tocca i bordi delle foto.", rng=(10, 100, 5)),
+    Spec("deco_contrast", "Contrasto", "Come il contrasto della foto, solo per la "
+         "decorazione (sfondo compreso): < 1 avvicina disegno e sfondo al grigio medio.",
+         rng=(0.1, 3, 0.05)),
+    Spec("deco_gamma", "Gamma", "Come il gamma della foto, solo per la decorazione: < 1 "
+         "schiarisce, > 1 scurisce.", rng=(0.2, 3, 0.05)),
+    Spec("deco_shadows", "Ombre (%)", "Come «Ombre» della foto, solo per la decorazione: + "
+         "schiarisce le zone scure, - le scurisce, 0 = spento.", rng=(-100, 100, 5)),
+    Spec("deco_invert", "Negativo", "Inverte chiari e scuri della decorazione. Acceso "
+         "(predefinito): il fiocco bianco su nero viene scuro, in rilievo, su uno sfondo "
+         "chiaro.", kind="bool"),
+]
+DECO_KEYS = tuple(s.name for s in DECO_SPECS)
+
+
 # ---------------------------------------------------------------- commands
 def _py(module: str, func: str) -> list[str]:
     return [sys.executable, "-c", f"import sys; from {module} import {func}; sys.exit({func}())"]
@@ -147,8 +171,8 @@ def _opts(values: dict, defaults: dict) -> list[str]:
         if v == defaults[k]:
             continue
         opt = "--" + k.replace("_", "-")
-        if isinstance(v, bool):
-            out += [opt] if v else []
+        if isinstance(v, bool):  # default true: --no-<option>
+            out += [opt] if v else [f"--no-{opt[2:]}"]
         else:
             out += [opt, f"{v:g}" if isinstance(v, float) else str(v)]
     return out
@@ -194,13 +218,17 @@ def lid_job(name: str, cap: dict, out_dir: Path,
 
 def build_jobs(photo: Path | list[Path], name: str, sphere: dict, cap: dict | None,
                flip: bool, out_dir: Path, per_photo: list[dict] | None = None,
-               cap_model: str = DEFAULT_CAP_MODEL) -> list[Job]:
+               cap_model: str = DEFAULT_CAP_MODEL,
+               decoration: Path | None = None) -> list[Job]:
     """The CLI commands Generate runs: ball, then (with the cap) cap and lid.
     `cap` = the parameters of the cap model `cap_model` (caps/models.py); lid:
     see lid_job. Several photos: a list of paths + per_photo (their own
-    PHOTO_KEYS values; the sphere dict's ones are then unused)."""
+    PHOTO_KEYS values; the sphere dict's ones are then unused). `decoration`:
+    picture between the photos (its deco_* settings are passed only then)."""
     ball = out_dir / f"{name}.stl"
     defaults = load_defaults()
+    if decoration is None:
+        sphere = {k: v for k, v in sphere.items() if k not in DECO_KEYS}
     if per_photo is None:
         argv = [str(photo)] + _opts(sphere, defaults)
     else:
@@ -208,6 +236,8 @@ def build_jobs(photo: Path | list[Path], name: str, sphere: dict, cap: dict | No
         argv = ([str(p) for p in photo] + _opts(shared, defaults)
                 + _photo_opts(per_photo, defaults))
     n_photos = 1 if per_photo is None else len(photo)
+    if decoration is not None:
+        argv[n_photos:n_photos] = ["--decoration", str(decoration)]
     jobs = [Job("Palla", _py("litho_sphere.sphere.cli", "main") + argv[:n_photos]
                 + ["-o", str(ball)] + argv[n_photos:], ball)]
     if cap is None:
@@ -648,6 +678,7 @@ def run_gui(workdir: Path) -> None:
             self.panels: dict[str, dict] = {}
             saved = load_ui_setting("collapsed", [])
             self.collapsed: set[str] = set(saved) if isinstance(saved, list) else set()
+            self._deco_options(right, raw)
             self._cap_options(right)
 
             # Generate.
@@ -1335,6 +1366,49 @@ def run_gui(workdir: Path) -> None:
                 self.cap_pic.pack(fill="x", padx=6, pady=(2, 4),
                                   before=self.cap_frames[m.key])
 
+        def _deco_options(self, parent, raw: dict) -> None:
+            """Panel "Decorazione": checkbox + which picture; while it is on,
+            its size and tone (DECO_SPECS, in self.params like the other
+            SphereConfig fields, so presets and "↺" work the same)."""
+            box = self._panel(parent, "deco", "Decorazione")
+            self.use_deco = tk.BooleanVar(value=False)
+            self.deco_var = tk.StringVar(value=DEFAULT_DECORATION)
+            row = ttk.Frame(box)
+            row.pack(fill="x")
+            ttk.Checkbutton(row, text="Decorazione tra le foto",
+                            variable=self.use_deco).pack(side="left")
+            self.deco_box = ttk.Combobox(row, textvariable=self.deco_var, state="readonly",
+                                         width=30)
+            self.deco_box.pack(side="left", padx=4, fill="x", expand=True)
+            self._info(row, (
+                "Decorazione tra le foto: mette l'immagine scelta (per esempio il fiocco "
+                f"di neve di {DECORATIONS_DIR}/) nello spazio che le foto lasciano libero "
+                "tra loro, su ogni lato: serve una Larghezza della foto minore di 360 / "
+                "copie (con «Più foto»: minore dello spicchio). Lo sfondo della "
+                "decorazione riempie tutto lo spazio, alto quanto la foto; il disegno sta "
+                "al centro, grande quanto il cerchio che ci entra (Dimensione). "
+                "Contrasto, gamma, ombre e negativo valgono solo per la decorazione.")).pack(
+                    side="right")
+            self.deco_fields = ttk.Frame(box)
+            self._section(self.deco_fields, "Dimensione e tono della decorazione",
+                          DECO_SPECS, {s.name: raw[s.name] for s in DECO_SPECS},
+                          self.params, self._main_ref, cols=2)
+
+            def deco_toggled(*_a) -> None:  # also when a preset sets it
+                if self.use_deco.get():
+                    self.deco_fields.pack(fill="x")
+                else:
+                    self.deco_fields.pack_forget()
+                self.schedule_preview()
+
+            self.use_deco.trace_add("write", deco_toggled)
+            self.deco_var.trace_add("write", lambda *a: self.schedule_preview())
+
+        def decoration_path(self) -> Path | None:
+            """The chosen decoration's file, None when the decoration is off."""
+            v = self.deco_var.get().strip()
+            return self.resolve_photo(v) if self.use_deco.get() and v else None
+
         def _cap_options(self, parent) -> None:
             """The cap checkboxes, always visible under the tabs (the cap
             measures are in the advanced "Tappo luce" tab). "Solo tappo" =
@@ -1549,11 +1623,12 @@ def run_gui(workdir: Path) -> None:
 
         def _section(self, parent, title: str, specs: list[Spec], defaults: dict,
                      store: dict[str, Param], ref: Callable,
-                     foldable: bool = False) -> Callable[[], None] | None:
+                     foldable: bool = False, cols: int = 1) -> Callable[[], None] | None:
             """A box of parameters: label, field, "↺" (back to `ref(p)`
             = (value, where it comes from), None = nothing to go back to), slider, ⓘ.
             `foldable`: a click on the title shows / hides the fields (starts
-            hidden; "↺" after the title = a hidden field differs). Returns the
+            hidden; "↺" after the title = a hidden field differs). `cols`:
+            parameters side by side per row (no sliders then). Returns the
             function that shows / hides them (None if not foldable)."""
             frame = ttk.LabelFrame(parent, text=title, padding=(6, 2))
             frame.pack(fill="x", padx=6, pady=4)
@@ -1589,13 +1664,16 @@ def run_gui(workdir: Path) -> None:
                     f"Mostra «{title}»" + ("; ↺ = qualche misura è cambiata"
                                            if any(p.reset_text() for p in params) else "")))
                 self._section_heads.append(show_head)
-            box.columnconfigure(3, weight=1)
-            for i, s in enumerate(specs):
+            for c in range(cols):  # the slider columns take the free room
+                box.columnconfigure(5 * c + 3, weight=1)
+            for n, s in enumerate(specs):
+                i, c = divmod(n, cols)  # grid row, parameter column
+                c *= 5
                 p = Param(s, defaults[s.name])
                 store[s.name] = p
                 p.widgets = []
                 lab = ttk.Label(box, text=s.label)
-                lab.grid(row=i, column=0, sticky="w", pady=1)
+                lab.grid(row=i, column=c, sticky="w", pady=1, padx=(12 if c else 0, 0))
                 if s.kind == "bool":
                     w = ttk.Checkbutton(box, variable=p.var)
                 elif s.kind == "choice":
@@ -1605,17 +1683,17 @@ def run_gui(workdir: Path) -> None:
                     lo, hi, step = s.rng
                     w = ttk.Spinbox(box, textvariable=p.var, from_=lo, to=hi, increment=step,
                                     width=8)
-                w.grid(row=i, column=1, sticky="w", padx=4)
+                w.grid(row=i, column=c + 1, sticky="w", padx=4)
                 p.widgets.append(w)
                 if s.slider:
                     sc = self._slider(box, p)
-                    sc.grid(row=i, column=3, sticky="ew")
+                    sc.grid(row=i, column=c + 3, sticky="ew")
                     p.widgets.append(sc)
                 p.ref = ref
                 p.reset_text = lambda p=p: self._reset_text(p)
                 p.reset_w = self._reset_button(box, p.reset_text, lambda p=p: self.reset_field(p))
-                p.reset_w.grid(row=i, column=2, sticky="w", padx=(0, 4))
-                self._info(box, f"{s.label}: {s.hint}").grid(row=i, column=4, sticky="e")
+                p.reset_w.grid(row=i, column=c + 2, sticky="w", padx=(0, 4))
+                self._info(box, f"{s.label}: {s.hint}").grid(row=i, column=c + 4, sticky="e")
                 p.var.trace_add("write", lambda *a, p=p: (
                     self.schedule_preview(), self.update_adv_note(),
                     self._show_reset(p.reset_w, p.reset_text)))
@@ -1776,6 +1854,8 @@ def run_gui(workdir: Path) -> None:
                 f"{DECORATIONS_DIR}/{p.name}" for p in list_photos(self.decor_dir)]
             self.photo_box["values"] = names
             self.add_box["values"] = names
+            self.deco_box["values"] = [n for n in names if n.startswith(DECORATIONS_DIR)] + [
+                n for n in names if not n.startswith(DECORATIONS_DIR)]
             if names and not self.add_var.get():
                 self.add_var.set(names[0])
             # No photo chosen at startup (like "Più foto"): the user picks one.
@@ -1860,8 +1940,10 @@ def run_gui(workdir: Path) -> None:
             return photo_configs(cfg, self.slot_values())
 
         def reset(self) -> None:
-            for p in self.params.values():
-                p.reset()
+            """"Valori predefiniti": the tabs' fields (not the decoration's)."""
+            for k, p in self.params.items():
+                if k not in DECO_KEYS:
+                    p.reset()
 
         def no_crop_width(self, slot: bool = False) -> None:
             """Width that shows the whole photo (main photo, or the selected one
@@ -1897,7 +1979,8 @@ def run_gui(workdir: Path) -> None:
 
         # ------------------------------------------------------------ presets
         def options(self) -> dict:
-            return {k: getattr(self, k).get() for k in PRESET_OPTIONS}
+            return {**{k: getattr(self, k).get() for k in PRESET_OPTIONS},
+                    "decoration": self.deco_var.get()}
 
         def refresh_presets(self) -> None:
             """Presets of the current mode: with "Più foto" on only the ones
@@ -1976,9 +2059,12 @@ def run_gui(workdir: Path) -> None:
                         store[k].var.set(v if store[k].spec.kind == "bool" else Param.fmt(v))
                     else:
                         unknown.append(k)
+            self.use_deco.set(False)  # saved before there were decorations: none
             for k, v in data["options"].items():
                 if k in PRESET_OPTIONS:
                     getattr(self, k).set(bool(v))
+                elif k == "decoration":
+                    self.deco_var.set(str(v))
                 else:
                     unknown.append(k)
             self.preset_var.set(name)
@@ -2056,10 +2142,12 @@ def run_gui(workdir: Path) -> None:
                     b = self.brightness()
                     if b is None:
                         b = no_photo
+                deco = self.decoration_path()
                 img, info = self.renderer.render(
                     photos if multi else b, cfgs if multi else cfg, cap, size=self.size,
                     view_lon=cfg.lon_center + self.view_lon.get(),
-                    view_elev=self.view_elev.get(), outline=self.show_outline.get())
+                    view_elev=self.view_elev.get(), outline=self.show_outline.get(),
+                    decoration=None if deco is None else self._load(deco))
             except ValueError as e:
                 self.warn.set(f"⚠ {e}")
                 return
@@ -2079,6 +2167,9 @@ def run_gui(workdir: Path) -> None:
             else:
                 parts = [f"Foto: {eff.lat_min:.0f}° … {eff.lat_max:.0f}°, larghezza "
                          f"{eff.lon_span:.0f}° × {eff.faces} copie"]
+            if info.deco_gaps:
+                parts.append("decorazione in " + ", ".join(
+                    f"{g:.0f}°" for g in sorted(set(info.deco_gaps))))
             if info.cut_lat is not None:
                 parts.append(f"taglio a {info.cut_lat:.0f}°")
             parts.append(f"~{info.triangles / 1e6:.1f} M triangoli "
@@ -2140,12 +2231,16 @@ def run_gui(workdir: Path) -> None:
                     messagebox.showerror("Foto", "Scegli una foto.")
                     return
                 stem = photo.stem
+            deco = self.decoration_path()
+            if deco is not None and not deco.is_file():
+                messagebox.showerror("Decorazione", f"Decorazione non trovata: {deco}")
+                return
             name = self.name_var.get().strip() or stem
             if "/" in name:
                 messagebox.showerror("Nome file", "Il nome non può contenere «/».")
                 return
             jobs = build_jobs(photo, name, sphere, cap, self.flip.get(), self.out_dir,
-                              per_photo, self.cap_model().key)
+                              per_photo, self.cap_model().key, deco)
             exist = [j.output.name for j in jobs if j.output.exists() and j.title != "Coperchio"]
             if exist and not messagebox.askyesno(
                     "Sovrascrivere?", "Esistono già in output/:\n" + "\n".join(exist)

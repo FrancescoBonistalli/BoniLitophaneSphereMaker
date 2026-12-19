@@ -35,6 +35,16 @@ contrast = 1.0     # > 1 more contrast, < 1 less
 shadows  = 0.0     # only the dark areas, e.g. eyes: > 0 lighter, < 0 darker (%, -100..100, 0 = off)
 invert   = false   # true = negative lithophane
 
+[decoration]
+# Only with a decoration (litho-sphere --decoration FILE, GUI panel "Decorazione"):
+# a picture (e.g. decorations/fiocco_di_neve.png) centred in the room between
+# neighbouring photos; its background fills that room, as tall as the photos.
+deco_size     = 90.0   # size of the decoration's drawing, % of the largest circle that fits between the photos (10..100)
+deco_gamma    = 1.0    # tone of the decoration, like gamma
+deco_contrast = 0.4    # like contrast; < 1 = background and drawing closer to mid-grey
+deco_shadows  = 0.0    # like shadows (%, -100..100, 0 = off)
+deco_invert   = true   # like invert; true: the white snowflake on black comes out dark (raised) on a light background
+
 [mesh]
 resolution        = 0.1   # vertex spacing on the relief (mm)          [site: Lithophane Resolution (mm/pixel)]
                           #   80 mm ball: 0.1 -> ~3.6M triangles, ~180 MB | 0.2 -> ~0.9M, ~46 MB

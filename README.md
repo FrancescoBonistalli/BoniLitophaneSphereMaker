@@ -46,6 +46,7 @@ Main options (`uv run litho-sphere --help` for all; every default value is in
 | `--fit` | crop | `crop` / `stretch` / `contain` (whole photo, white around) |
 | `--relief-side` | outer | relief on the outside or inside |
 | `--gamma`, `--contrast`, `--shadows`, `--invert` | | tone adjustments |
+| `--decoration` | none | picture (e.g. `decorations/fiocco_di_neve.png`) in the room between the photos, sized to fit; `--deco-size`, `--deco-contrast`, … (HOW_TO_USE.md) |
 | `--resolution` | 0.1 | mesh vertex spacing on the relief (mm) |
 | `--smooth-resolution` | 4 × resolution | mesh edge length on smooth areas (mm) |
 

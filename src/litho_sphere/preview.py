@@ -23,7 +23,13 @@ from PIL import Image, ImageDraw, ImageFilter
 
 from litho_sphere.caps.models import CapPreview, model_of
 from litho_sphere.sphere.config import SphereConfig
-from litho_sphere.sphere.mapping import prepare_field, relief_layout, smooth_layout
+from litho_sphere.sphere.mapping import (
+    MIN_GAP,
+    DecoratedField,
+    prepare_field,
+    relief_layout,
+    smooth_layout,
+)
 
 PREVIEW_MAX_PX = 700  # the photo is shrunk to this for the preview (speed)
 
@@ -43,6 +49,7 @@ class PreviewInfo:
     triangles: int = 0  # estimate for the ball STL
     warnings: list[str] = field(default_factory=list)
     cap: CapPreview | None = None  # what the cap model draws, None without cap
+    deco_gaps: list[float] | None = None  # widths (deg) of the decorated rooms; None = no decoration
 
 
 def shrink(brightness: np.ndarray, max_px: int = PREVIEW_MAX_PX) -> np.ndarray:
@@ -164,18 +171,26 @@ class PreviewRenderer:
         self._lut = _colour_lut()
 
     # ------------------------------------------------------------ caches
-    def _scene_for(self, brightness, cfg, cap, size: int) -> _Scene:
+    def _scene_for(self, brightness, cfg, cap, size: int, decoration=None) -> _Scene:
         multi = not isinstance(cfg, SphereConfig)
         photos = list(brightness) if multi else [brightness]
+        deco = () if decoration is None else (id(decoration), decoration.shape)
         key = (tuple(id(b) for b in photos), tuple(b.shape for b in photos),
-               tuple(cfg) if multi else cfg, cap, size)
+               tuple(cfg) if multi else cfg, cap, size, deco)
         sc = self._scene
         if sc is not None and sc.key[0] == key[0] and sc.key[1:] == key[1:]:
             return sc
         small = [shrink(b) for b in photos]
-        field_, eff = prepare_field(small if multi else small[0], cfg)
+        field_, eff = prepare_field(small if multi else small[0], cfg,
+                                    None if decoration is None else shrink(decoration))
         cfg = cfg[0] if multi else cfg  # ball settings: the same for every photo
         info = analyse(cfg, eff, cap)
+        if isinstance(field_, DecoratedField):
+            info.deco_gaps = [g[1] for g in field_.gaps]
+            if not field_.gaps:
+                info.warnings.insert(0, (
+                    "decorazione: non c'è spazio tra le foto (almeno "
+                    f"{MIN_GAP:g}°): riduci la larghezza della foto per farle posto."))
 
         R = cfg.radius
         top_extra = info.cap.top_extra if info.cap else 0.0
@@ -267,9 +282,10 @@ class PreviewRenderer:
         view_lon: float | None = None,
         view_elev: float = 0.0,
         outline: bool = True,
+        decoration: np.ndarray | None = None,
     ) -> tuple[Image.Image, PreviewInfo]:
         """See the module function `render`."""
-        sc = self._scene_for(brightness, cfg, cap, size)
+        sc = self._scene_for(brightness, cfg, cap, size, decoration)
         v = self._view_for(sc, float(view_elev))
         a = sc.eff.lon_center if view_lon is None else view_lon
 
@@ -311,6 +327,7 @@ def render(
     view_lon: float | None = None,
     view_elev: float = 0.0,
     outline: bool = True,
+    decoration: np.ndarray | None = None,
 ) -> tuple[Image.Image, PreviewInfo]:
     """Preview image (size x size) and info for a photo brightness array.
 
@@ -318,11 +335,13 @@ def render(
     are applied here like in the real pipeline. Several photos: a list of
     arrays + the list of their configs (config.photo_configs). `cap`: the
     parameters of a cap model (caps/models.py; e.g. light_cap.CapConfig), None =
-    no cap. Raises ValueError for an invalid config (as SphereConfig / the
+    no cap. `decoration`: a picture's brightness to put between the photos
+    (mapping.DecoratedField), None = none. Raises ValueError for an invalid config (as SphereConfig / the
     cap model would). For many frames
     (the GUI) keep a PreviewRenderer: it reuses the work between them.
     """
-    return PreviewRenderer().render(brightness, cfg, cap, size, view_lon, view_elev, outline)
+    return PreviewRenderer().render(brightness, cfg, cap, size, view_lon, view_elev, outline,
+                                    decoration)
 
 
 def icon(size: int = 256) -> Image.Image:

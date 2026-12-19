@@ -6,6 +6,7 @@ Output of this module is always a float32 brightness array in [0, 1]
 
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 from pathlib import Path
 
@@ -153,3 +154,83 @@ def prepare_image(
     if cfg.fit == "contain":
         cfg = contain_config(cfg, rows, cols)
     return adjust_tone(brightness, cfg), cfg
+
+
+# --------------------------------------------------------------------------
+# Decoration between the photos (mapping.DecoratedField)
+# --------------------------------------------------------------------------
+
+DECO_INK = 0.25  # brightness difference from the background that counts as drawing
+DECO_PX_PER_DEG = 25.0  # decoration canvas resolution cap (~3 px per 0.1 mm vertex at R 40)
+
+
+def deco_fit_radius(width: float, lat_min: float, lat_max: float) -> float:
+    """Radius (deg of arc) of the largest circle, centred in the room
+    width x lat_min..lat_max between two photos, that stays inside it as seen
+    on the ball: the room's sides are meridians, so at latitude lat its
+    half-width is width / 2 * cos(lat)."""
+    lat_c = (lat_min + lat_max) / 2
+    y = np.linspace(-1.0, 1.0, 401)
+
+    def fits(r: float) -> bool:
+        half = width / 2 * np.cos(np.radians(lat_c + r * y))
+        return bool(np.all(r * r * (1 - y * y) <= half * half + 1e-12))
+
+    lo, hi = 0.0, (lat_max - lat_min) / 2
+    if fits(hi):
+        return hi
+    for _ in range(40):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if fits(mid) else (lo, mid)
+    return lo
+
+
+def decoration_canvas(brightness: np.ndarray, width: float, lat_min: float,
+                      lat_max: float, cfg: SphereConfig) -> np.ndarray:
+    """The picture that fills one room between photos, ready for a
+    ThicknessField with lon_span = width, lat_min..lat_max, fit = stretch
+    (equirectangular: columns = longitude, row 0 = lat_max), toned with the
+    deco_* settings (`cfg.deco_tone()`).
+
+    The decoration's background (median of its border pixels) fills the
+    whole room. Its drawing (pixels that differ from the background by more
+    than DECO_INK) is centred in the room and scaled so the smallest circle
+    around the picture's centre holding it is `cfg.deco_size` % of the
+    largest circle that fits (`deco_fit_radius`). Columns are scaled by
+    cos(latitude) (sinusoidal projection), so a round drawing stays round on
+    the ball also away from the equator.
+    """
+    img = np.asarray(brightness, dtype=np.float32)
+    h, w = img.shape
+    border = np.concatenate([img[0], img[-1], img[:, 0], img[:, -1]])
+    bg = float(np.median(border))
+    ys, xs = np.nonzero(np.abs(img - bg) > DECO_INK)
+    cy, cx = (h - 1) / 2, (w - 1) / 2
+    r_px = (float(np.sqrt(((ys - cy) ** 2 + (xs - cx) ** 2).max())) + 1.0
+            if len(ys) else min(h, w) / 2)
+    r_deg = cfg.deco_size / 100.0 * deco_fit_radius(width, lat_min, lat_max)
+    # Never more picture pixels per degree than DECO_PX_PER_DEG: shrink a big
+    # picture first (LANCZOS, no aliasing), the bilinear sampling then is fine.
+    s = DECO_PX_PER_DEG * r_deg / r_px
+    if s < 1.0:
+        size = (max(2, round(w * s)), max(2, round(h * s)))
+        img = np.asarray(Image.fromarray(img).resize(size, Image.Resampling.LANCZOS),
+                         dtype=np.float32)
+        r_px *= size[0] / w
+        h, w = img.shape
+        cy, cx = (h - 1) / 2, (w - 1) / 2
+    px_per_deg = min(DECO_PX_PER_DEG, r_px / r_deg) if r_deg > 0 else 1.0
+    lon = np.linspace(-width / 2, width / 2, max(2, math.ceil(width * px_per_deg) + 1))
+    lat = np.linspace(lat_max, lat_min, max(2, math.ceil((lat_max - lat_min) * px_per_deg) + 1))
+    lat_c = (lat_min + lat_max) / 2
+    k = r_px / r_deg if r_deg > 0 else 0.0  # picture pixels per degree of arc
+    u = cx + (lon[None, :] * np.cos(np.radians(lat))[:, None]) * k
+    v = np.broadcast_to(cy - (lat - lat_c)[:, None] * k, u.shape)
+    ok = (u >= 0) & (u <= w - 1) & (v >= 0) & (v <= h - 1)
+    u, v = np.clip(u, 0, w - 1), np.clip(v, 0, h - 1)
+    x0, y0 = np.minimum(u.astype(np.intp), w - 2), np.minimum(v.astype(np.intp), h - 2)
+    fx, fy = (u - x0).astype(np.float32), (v - y0).astype(np.float32)
+    val = ((img[y0, x0] * (1 - fx) + img[y0, x0 + 1] * fx) * (1 - fy)
+           + (img[y0 + 1, x0] * (1 - fx) + img[y0 + 1, x0 + 1] * fx) * fy)
+    canvas = np.where(ok, val, np.float32(bg)).astype(np.float32)
+    return adjust_tone(canvas, cfg.deco_tone())

@@ -3,6 +3,8 @@
 Several photos (`litho-sphere a.jpg b.jpg c.jpg`): the ball is split into one
 equal sector per photo; `--photo-param N KEY=VALUE` gives photo N its own
 value of a per-photo setting (config.PHOTO_KEYS).
+`--decoration FILE`: a picture (e.g. decorations/fiocco_di_neve.png) in the
+room between neighbouring photos (mapping.DecoratedField, --deco-* options).
 """
 
 from __future__ import annotations
@@ -24,7 +26,7 @@ from litho_sphere.sphere.config import (  # noqa: E402
     load_defaults,
     photo_configs,
 )
-from litho_sphere.sphere.mapping import prepare_field  # noqa: E402
+from litho_sphere.sphere.mapping import MIN_GAP, DecoratedField, prepare_field  # noqa: E402
 from litho_sphere.sphere.mesh import build_mesh  # noqa: E402
 
 
@@ -87,6 +89,21 @@ def build_parser() -> argparse.ArgumentParser:
                         "eyes too black; < 0 darker; 0 = off")
     g.add_argument("--invert", action="store_true")
 
+    g = p.add_argument_group(
+        "decoration between the photos",
+        "a picture centred in the room the photos leave free (lon-span < 360 / faces), "
+        "its background filling that room, as tall as the photos")
+    g.add_argument("--decoration", type=Path, metavar="FILE",
+                   help="the picture, e.g. decorations/fiocco_di_neve.png (default: none)")
+    g.add_argument("--deco-size", type=float, default=d.deco_size,
+                   help="size of its drawing, %% of the largest circle that fits (10..100)")
+    g.add_argument("--deco-gamma", type=float, default=d.deco_gamma)
+    g.add_argument("--deco-contrast", type=float, default=d.deco_contrast)
+    g.add_argument("--deco-shadows", type=float, default=d.deco_shadows)
+    g.add_argument("--deco-invert", action=argparse.BooleanOptionalAction,
+                   default=d.deco_invert,
+                   help="invert the decoration (white on black -> dark on light)")
+
     g = p.add_argument_group("mesh")
     g.add_argument("--resolution", type=float, default=d.resolution,
                    help="edge length where the relief is (mm)")
@@ -119,6 +136,11 @@ def main(argv: list[str] | None = None) -> int:
             contrast=args.contrast,
             shadows=args.shadows,
             invert=args.invert,
+            deco_size=args.deco_size,
+            deco_gamma=args.deco_gamma,
+            deco_contrast=args.deco_contrast,
+            deco_shadows=args.deco_shadows,
+            deco_invert=args.deco_invert,
             resolution=args.resolution,
             smooth_resolution=args.smooth_resolution,
         )
@@ -136,21 +158,33 @@ def main(argv: list[str] | None = None) -> int:
         if not img.is_file():
             print(f"error: photo not found: {img}", file=sys.stderr)
             return 2
+    if args.decoration is not None and not args.decoration.is_file():
+        print(f"error: decoration not found: {args.decoration}", file=sys.stderr)
+        return 2
     out = args.output or Path("output") / f"{args.image[0].stem}.stl"
 
     timer = _Timer()
     if isinstance(cfgs, SphereConfig):
         print(f"Photo   {args.image[0]}")
-        field, eff = prepare_field(args.image[0], cfgs)
+        field, eff = prepare_field(args.image[0], cfgs, args.decoration)
         print(f"        {eff.faces} face(s), lon-span {eff.lon_span:.1f} deg, "
               f"lat {eff.lat_min:.1f}..{eff.lat_max:.1f} deg{timer.lap()}")
     else:
-        field, eff = prepare_field(args.image, cfgs)
-        for i, (img, f) in enumerate(zip(args.image, field.fields)):
+        field, eff = prepare_field(args.image, cfgs, args.decoration)
+        photos = field.photo if isinstance(field, DecoratedField) else field
+        for i, (img, f) in enumerate(zip(args.image, photos.fields)):
             c = f.cfg
             print(f"{'Photos' if i == 0 else '':8}{i + 1}. {img}: centre {c.lon_center:.0f} "
                   f"deg, lon-span {c.lon_span:.1f} deg, lat {c.lat_min:.1f}..{c.lat_max:.1f} deg")
         print(f"        {len(args.image)} sectors of {eff.sector:.0f} deg{timer.lap()}")
+    if isinstance(field, DecoratedField):
+        if field.gaps:
+            widths = ", ".join(f"{g[1]:.1f}" for g in field.gaps)
+            print(f"Decor   {args.decoration}: between the photos ({widths} deg wide), "
+                  f"size {eff.deco_size:g} %")
+        else:
+            print(f"warning: no room between the photos (at least {MIN_GAP:g} deg): "
+                  "decoration not used; lower --lon-span", file=sys.stderr)
     mesh = build_mesh(field, eff)
     print(f"Mesh    {len(mesh.faces):,} triangles{timer.lap()}")
     report = check_mesh(mesh)

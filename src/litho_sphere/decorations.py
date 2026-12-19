@@ -8,6 +8,12 @@ the GUI next to the photos as `decorations/<name>`. Regenerate with
 Lithophane reminder: dark = thick (stands out, little light), light = thin
 (glows). The pictures are square: no crop with 4 copies of 90 deg and the
 photo band at -45..45 deg, or as one photo of "Più foto" with 4 sectors.
+
+They are also the "decoration between the photos" (litho-sphere --decoration,
+GUI panel "Decorazione", image.decoration_canvas): there the border colour
+is the background filling the room between the photos and the drawing is
+centred and sized by its enclosing circle, so draw it centred on a plain
+background.
 """
 
 from __future__ import annotations

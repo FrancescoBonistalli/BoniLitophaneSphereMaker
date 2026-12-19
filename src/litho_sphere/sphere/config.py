@@ -140,6 +140,28 @@ class SphereConfig:
     invert: bool = _D["invert"]
     """Invert brightness (negative lithophane)."""
 
+    # --- Decoration between the photos ---------------------------------------
+    # Used only when a decoration picture is given (litho-sphere --decoration,
+    # mapping.DecoratedField): it goes in the room left between neighbouring
+    # photos (lon_span < sector), its background filling that room.
+    deco_size: float = _D["deco_size"]
+    """Size of the decoration's drawing (the pixels that differ from its
+    background), in percent of the largest circle that fits in the room
+    between the photos as seen on the ball (`image.decoration_canvas`)."""
+
+    deco_gamma: float = _D["deco_gamma"]
+    """Like gamma, for the decoration only."""
+
+    deco_contrast: float = _D["deco_contrast"]
+    """Like contrast, for the decoration only (its background included)."""
+
+    deco_shadows: float = _D["deco_shadows"]
+    """Like shadows, for the decoration only."""
+
+    deco_invert: bool = _D["deco_invert"]
+    """Like invert, for the decoration only. On by default: the standard
+    pictures are white on black, and dark (raised) on light reads best."""
+
     # No openings: the ball is closed at both poles. The light cap (cut +
     # threaded cap + housing) is added afterwards by `litho-cap` (light_cap.py).
 
@@ -199,6 +221,18 @@ class SphereConfig:
             raise ValueError("gamma and contrast must be > 0")
         if not -100.0 <= self.shadows <= 100.0:
             raise ValueError("shadows must be in [-100, 100]")
+        if not 0.0 < self.deco_size <= 100.0:
+            raise ValueError("deco_size must be in (0, 100]")
+        if self.deco_gamma <= 0 or self.deco_contrast <= 0:
+            raise ValueError("deco_gamma and deco_contrast must be > 0")
+        if not -100.0 <= self.deco_shadows <= 100.0:
+            raise ValueError("deco_shadows must be in [-100, 100]")
+
+    def deco_tone(self) -> SphereConfig:
+        """This config with the decoration's tone in place of the photo's
+        (for image.adjust_tone)."""
+        return replace(self, gamma=self.deco_gamma, contrast=self.deco_contrast,
+                       shadows=self.deco_shadows, invert=self.deco_invert)
 
 
 # defaults.toml and SphereConfig must list exactly the same parameters.

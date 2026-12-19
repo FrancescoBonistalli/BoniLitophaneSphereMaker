@@ -51,6 +51,19 @@ Output format: binary **STL**.
   layout, cap checks). `mapping.prepare_field()` builds either kind; fields
   have `sample()` -> (thickness, on-photo mask). Tests: `test_several_photos_*`,
   `test_cli_several_photos`, `test_preview_several_photos`, `test_multi_photo_tab`.
+- **Decoration between the photos** (`--decoration FILE`, GUI panel
+  "Decorazione", SphereConfig `deco_*`): `mapping.DecoratedField` wraps the
+  photo field (one photo or MultiField) and fills each room between
+  neighbouring photos (`photo_gaps`: one per pair, repeated on every face
+  with one photo; >= `MIN_GAP` wide) with `image.decoration_canvas`: the
+  picture's border colour fills the room (photo band, union of the two with
+  several photos), its drawing (pixels off that colour) centred and scaled to
+  `deco_size` % of the largest circle that fits between the meridian sides
+  (`deco_fit_radius`), columns scaled by cos(lat) so it is round on the
+  ball; own tone (`cfg.deco_tone()`; defaults contrast 0.4 + invert = the
+  user's snowflake settings). Built after `prepare_image`, so it follows
+  fit=contain. On-photo mask = photo or decoration. Tests:
+  `tests/test_decorations.py`, `test_decoration_panel`.
 - `fit`: crop | stretch | contain. `contain` is resolved in
   `image.contain_config()` once the photo size is known: it returns an
   effective config (smaller lon_span or lat band) — use
@@ -228,7 +241,14 @@ Startup model: "☆"/"★" next to the list (`set_start_model`, `start_model`,
 ui.json `cap_model`, `load_start_model`: unknown = default); it replaces the
 default as the reference of "Modello"'s ↺ (no preset loaded) and of
 "⚙ avanzate modificate" — `test_start_cap_model`.
-"Tappo luce" (`_cap_options`) and "Genera" are `_panel`s: "–" reduces one to
+"Decorazione" panel (`_deco_options`, above "Tappo luce"): checkbox `use_deco`
+(in PRESET_OPTIONS; a preset without it = off) + picture `deco_var`
+(decorations first; preset [options] `decoration`), `decoration_path()`;
+the `DECO_SPECS` fields (in `self.params`, `_section(cols=2)`) are shown only
+while it is on; Generate adds `--decoration` and the deco_* options
+(`build_jobs(decoration=)`, dropped without it); "Valori predefiniti" leaves
+them. `_opts` writes `--no-x` for a default-true bool turned off.
+"Decorazione", "Tappo luce" (`_cap_options`) and "Genera" are `_panel`s: "–" reduces one to
 its title row, "□" expands it; they always stay stacked in that order
 under the tabs (`_layout_panels`), so at the bottom; `collapsed` is
 remembered in ui.json — `test_collapsible_panels`.

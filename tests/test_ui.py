@@ -54,6 +54,14 @@ def test_preview_cache_matches_fresh_render():
         a, ia = r.render(photo, cfg_, cap, size=200, view_lon=lon, view_elev=elev)
         b, ib = render(photo, cfg_, cap, size=200, view_lon=lon, view_elev=elev)
         assert np.array_equal(np.asarray(a), np.asarray(b)) and ia.warnings == ib.warnings
+    # With a decoration between the copies, and after it is taken away.
+    deco = np.zeros((50, 50), np.float32)
+    deco[20:30, 20:30] = 1
+    for d in (deco, None, deco):
+        a, ia = r.render(photo, cfg, cap, size=200, view_lon=60, decoration=d)
+        b, ib = render(photo, cfg, cap, size=200, view_lon=60, decoration=d)
+        assert np.array_equal(np.asarray(a), np.asarray(b))
+        assert ia.deco_gaps == ib.deco_gaps == (None if d is None else [20.0])
 
 
 def test_preview_without_cap_and_errors():
@@ -99,6 +107,19 @@ def test_jobs_options(tmp_path):
     big = {**cap, "cut_diameter": 42.0}
     jobs = build_jobs(Path("p.jpg"), "x", dict(defaults), big, True, tmp_path)
     assert lid_job("x", big, tmp_path) == jobs[2]
+    # Decoration: --decoration after the photo, its deco_* options only then
+    # (default-true deco_invert off = --no-deco-invert).
+    deco = {**defaults, "deco_size": 70.0, "deco_invert": False}
+    jobs = build_jobs(Path("p.jpg"), "x", deco, None, False, tmp_path,
+                      decoration=Path("decorations/f.png"))
+    assert jobs[0].argv[-8:] == ["p.jpg", "-o", str(tmp_path / "x.stl"), "--decoration",
+                                 "decorations/f.png", "--deco-size", "70", "--no-deco-invert"]
+    jobs = build_jobs(Path("p.jpg"), "x", deco, None, False, tmp_path)
+    assert jobs[0].argv[-3:] == ["p.jpg", "-o", str(tmp_path / "x.stl")]
+    jobs = build_jobs([Path("a.jpg"), Path("b.jpg")], "x", defaults, None, False, tmp_path,
+                      [{}, {}], decoration=Path("d.png"))
+    assert jobs[0].argv[-6:] == ["a.jpg", "b.jpg", "-o", str(tmp_path / "x.stl"),
+                                 "--decoration", "d.png"]
 
 
 def test_jobs_run(tmp_path):
@@ -339,7 +360,7 @@ def test_wheel_does_not_change_values(tmp_path, monkeypatch):
 
 
 def test_collapsible_panels(tmp_path, monkeypatch):
-    """"Tappo luce" and "Genera" reduce to their title row ("–") and expand
+    """"Decorazione", "Tappo luce" and "Genera" reduce to their title row ("–") and expand
     again ("□"), always stacked in that order at the bottom; remembered."""
     tk = pytest.importorskip("tkinter")
 
@@ -376,10 +397,11 @@ def test_collapsible_panels(tmp_path, monkeypatch):
     except tk.TclError as e:
         pytest.skip(f"no usable display: {e}")
     open_, small = (True, False, True), (False, True, False)
-    assert seen["start"] == [("cap", *open_), ("gen", *open_)]
-    assert seen["cap"] == [("cap", *small), ("gen", *open_)]  # still above Genera
-    assert seen["both"] == [("cap", *small), ("gen", *small)]
-    assert seen["gen"] == [("cap", *open_), ("gen", *small)]
+    deco = ("deco", *open_)  # "Decorazione", above them, untouched
+    assert seen["start"] == [deco, ("cap", *open_), ("gen", *open_)]
+    assert seen["cap"] == [deco, ("cap", *small), ("gen", *open_)]  # still above Genera
+    assert seen["both"] == [deco, ("cap", *small), ("gen", *small)]
+    assert seen["gen"] == [deco, ("cap", *open_), ("gen", *small)]
     assert ui.load_ui_setting("collapsed", None) == ["gen"]
 
     def mainloop_again(self):  # next start: still reduced
@@ -388,7 +410,84 @@ def test_collapsible_panels(tmp_path, monkeypatch):
 
     monkeypatch.setattr(tk.Tk, "mainloop", mainloop_again)
     ui.run_gui(tmp_path)
-    assert seen["restart"] == [("cap", *open_), ("gen", *small)]
+    assert seen["restart"] == [deco, ("cap", *open_), ("gen", *small)]
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"),
+                    reason="no display")
+def test_decoration_panel(tmp_path, monkeypatch):
+    """"Decorazione": off at start (its size / tone fields hidden); on, the
+    preview puts it between the copies and Generate passes --decoration +
+    its settings; saved and loaded with the presets; "Valori predefiniti"
+    leaves it alone."""
+    tk = pytest.importorskip("tkinter")
+    from tkinter import simpledialog
+
+    from PIL import Image
+
+    from litho_sphere import decorations, ui
+
+    (tmp_path / "photos").mkdir()
+    Image.fromarray(np.full((60, 80), 128, np.uint8)).save(tmp_path / "photos" / "p.png")
+    decorations.write_all(tmp_path / "decorations")
+    seen, ran = {}, []
+
+    def mainloop(self, n=0):
+        app = self.app
+        app._start = lambda jobs, drop: ran.append(jobs)
+        app.root.update_idletasks()
+        seen["start"] = (app.use_deco.get(), app.deco_fields.winfo_manager(),
+                         app.deco_var.get(), list(app.deco_box["values"]))
+        app.photo_var.set("p.png")
+        app.on_photo()
+        app.params["lon_span"].var.set("120")
+        app.use_deco.set(True)
+        app.params["deco_size"].var.set("70")
+        app.update_preview()
+        seen["on"] = (app.deco_fields.winfo_manager(), app.info.get(), app.warn.get())
+        app.params["lon_span"].var.set("180")
+        app.update_preview()
+        seen["full"] = app.warn.get()
+        app.params["lon_span"].var.set("120")
+        app.generate()
+        app.reset()
+        seen["reset"] = (app.params["lon_span"].get(), app.params["deco_size"].get())
+        monkeypatch.setattr(simpledialog, "askstring", lambda *a, **k: "deco")
+        app.save_preset()
+        app.use_deco.set(False)
+        app.params["deco_size"].var.set("50")
+        app.load_preset("deco")
+        seen["loaded"] = (app.use_deco.get(), app.params["deco_size"].get(),
+                          app.deco_var.get())
+        (tmp_path / "presets" / "old.toml").write_text("[sphere]\nfaces = 3\n")
+        app.load_preset("old")  # saved before decorations: none
+        seen["old"] = (app.use_deco.get(), app.deco_fields.winfo_manager(),
+                       app.params["deco_size"].get())
+        self.destroy()
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setattr(tk.Tk, "mainloop", mainloop)
+    try:
+        ui.run_gui(tmp_path)
+    except tk.TclError as e:
+        pytest.skip(f"no usable display: {e}")
+    snow = "decorations/fiocco_di_neve.png"
+    assert seen["start"] == (False, "", snow, [snow, "p.png"])
+    manager, info, warn = seen["on"]
+    assert manager == "pack" and "decorazione in 60°" in info and not warn
+    assert "non c'è spazio tra le foto" in seen["full"]
+    (jobs,) = ran
+    argv = jobs[0].argv
+    i = argv.index("--decoration")
+    assert argv[i + 1] == str(tmp_path / snow)
+    j = argv.index("--deco-size")
+    assert argv[j + 1] == "70" and "--deco-invert" not in argv
+    assert seen["reset"] == (180.0, 70.0)
+    preset = (tmp_path / "presets" / "deco.toml").read_text()
+    assert "use_deco = true" in preset and f'decoration = "{snow}"' in preset
+    assert "deco_size = 70.0" in preset
+    assert seen["loaded"] == (True, 70.0, snow)
+    assert seen["old"] == (False, "", 90.0)
 
 
 def test_cap_model_choice(tmp_path, monkeypatch, ring_model):

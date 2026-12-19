@@ -215,6 +215,37 @@ or, in *Più foto*, give the snowflake `Larghezza (°)` 90 (or press
 ball. To redraw them: `uv run python -m litho_sphere.decorations`
 (`src/litho_sphere/decorations.py`, where new ones are added).
 
+## Decoration between the photos
+
+When the photo is narrower than its face (`--lon-span` less than 360 /
+`--faces`; with *Più foto*, less than its sector) there is plain ball between
+the copies. `--decoration` fills that room with a picture, for example the
+snowflake:
+
+```bash
+uv run litho-sphere photos/a.jpg --lon-span 120 --decoration decorations/fiocco_di_neve.png
+```
+
+On every room between two photos: the picture's background (the colour of
+its border) fills the room, as tall as the photo; its drawing sits in the
+middle, as big as `--deco-size` % (default 90) of the largest circle that fits
+between the two photos — seen on the ball, so it stays round also away from
+the equator and never touches the photos at 100 or less. It follows the photo:
+change the width, the number of copies or the height and the decoration is
+resized. With *Più foto* each room is sized on its two neighbours.
+
+Its tone is its own: `--deco-contrast` (default 0.4), `--deco-gamma`,
+`--deco-shadows` and `--deco-invert` (on by default; `--no-deco-invert`
+turns it off). The defaults give the snowflake dark and raised on a light
+background. The photo's tone options don't touch it.
+
+In the app: the **Decorazione** panel under the tabs. Tick *Decorazione tra le
+foto*, pick the picture (the `decorations/` ones first, then your photos);
+while it is ticked the panel shows *Dimensione* and the decoration's own
+*Contrasto*, *Gamma*, *Ombre*, *Negativo*. The preview shows it at once
+(turn the view by 90° to see it from the front); if the photo fills its face
+a warning says there is no room. Presets save the choice and the settings.
+
 ## Whole photo, no crop, white around it
 
 Easiest: **`--fit contain`** → the photo is made as large as fits in

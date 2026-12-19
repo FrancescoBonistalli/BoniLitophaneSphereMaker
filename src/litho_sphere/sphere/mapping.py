@@ -10,8 +10,9 @@ and in areas without relief, keeping edges close to the target length.
 
 The image is placed equirectangularly (longitude -> column, latitude -> row)
 and `ThicknessField` turns (theta, phi) into wall thickness in mm;
-`MultiField` does it for different photos around the ball, one per sector.
-`prepare_field` builds either from the photo(s).
+`MultiField` does it for different photos around the ball, one per sector;
+`DecoratedField` adds a decoration in the room between the photos.
+`prepare_field` builds them from the photo(s).
 """
 
 from __future__ import annotations
@@ -25,10 +26,11 @@ import numpy as np
 from PIL import Image
 
 from litho_sphere.sphere.config import SphereConfig
-from litho_sphere.sphere.image import prepare_image
+from litho_sphere.sphere.image import decoration_canvas, load_grayscale, prepare_image
 
 MAX_HALVINGS = 6  # base_count is a multiple of 2**MAX_HALVINGS
 MIN_RING = 8  # never fewer vertices than this on a ring
+MIN_GAP = 2.0  # deg: narrower room between two photos gets no decoration
 
 
 # --------------------------------------------------------------------------
@@ -286,24 +288,95 @@ class MultiField:
         return t, inside
 
 
+def photo_gaps(field: ThicknessField | MultiField) -> list[tuple[float, float, float, float]]:
+    """The room left between neighbouring photos: (centre longitude, width,
+    lat_min, lat_max) in deg, one per pair of neighbours (the latitudes span
+    both). One photo on `faces` faces: one entry (half a sector after
+    lon_center), repeated on every face like the photo. Width 0 = the photos
+    touch."""
+    if isinstance(field, MultiField):
+        cfgs = [f.cfg for f in field.fields]
+        sector = field.cfg.sector
+        out = []
+        for c, nxt in zip(cfgs, cfgs[1:] + cfgs[:1]):
+            left = c.lon_center + c.lon_span / 2
+            right = c.lon_center + sector - nxt.lon_span / 2
+            out.append(((left + right) / 2, max(0.0, right - left),
+                        min(c.lat_min, nxt.lat_min), max(c.lat_max, nxt.lat_max)))
+        return out
+    c = field.cfg
+    return [(c.lon_center + c.sector / 2, max(0.0, c.sector - c.lon_span), c.lat_min, c.lat_max)]
+
+
+class DecoratedField:
+    """A photo field (ThicknessField or MultiField) + a decoration picture in
+    every room between neighbouring photos (`photo_gaps`, the ones at least
+    MIN_GAP wide): `image.decoration_canvas` (background filling the room,
+    drawing centred and scaled to fit, deco_* tone) on its own
+    ThicknessField. Same interface; `cfg` = the photo field's, `gaps` = the
+    rooms that got the decoration (empty: no room, the photos fill the ball)."""
+
+    def __init__(self, photo: ThicknessField | MultiField, decoration: np.ndarray):
+        self.photo = photo
+        self.cfg = photo.cfg
+        multi = isinstance(photo, MultiField)
+        self.gaps = [g for g in photo_gaps(photo) if g[1] >= MIN_GAP]
+        self.fields = []
+        for lon_c, width, lat_min, lat_max in self.gaps:
+            # One photo: the room repeats on every face like the photo (faces
+            # copies); several photos: each room on its own (faces = 1).
+            c = replace(self.cfg, faces=1 if multi else self.cfg.faces, lon_center=lon_c,
+                        lon_span=width, lat_min=lat_min, lat_max=lat_max, fit="stretch",
+                        zoom=1.0, pan_x=0.0, pan_y=0.0)
+            canvas = decoration_canvas(decoration, width, lat_min, lat_max, self.cfg)
+            self.fields.append(ThicknessField(canvas, c, wrap=False))
+
+    def __call__(self, theta: np.ndarray, phi: np.ndarray) -> np.ndarray:
+        return self.sample(theta, phi)[0]
+
+    def sample(self, theta: np.ndarray, phi: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        theta, phi = np.broadcast_arrays(theta, phi)
+        t, inside = self.photo.sample(theta, phi)
+        rest = ~inside  # the photos win on their edges
+        if self.fields and rest.any():
+            th, ph = theta[rest], phi[rest]
+            tr, ir = t[rest], inside[rest]
+            for f in self.fields:
+                ft, fin = f.sample(th, ph)
+                m = fin & ~ir
+                tr[m] = ft[m]
+                ir |= fin
+            t[rest], inside[rest] = tr, ir
+        return t, inside
+
+
 def prepare_field(
     source: str | Path | np.ndarray | Sequence[str | Path | np.ndarray],
     cfg: SphereConfig | Sequence[SphereConfig],
-) -> tuple[ThicknessField | MultiField, SphereConfig]:
+    decoration: str | Path | np.ndarray | None = None,
+) -> tuple[ThicknessField | MultiField | DecoratedField, SphereConfig]:
     """Photo(s) -> thickness field + effective config (see prepare_image).
 
     One photo: `source` + its config (repeated on cfg.faces faces). Several
     photos: a list of sources + the matching list from
     `config.photo_configs`; the effective config is MultiField.cfg.
+    `decoration` (file or brightness array): a DecoratedField with it between
+    the photos (sized after the effective photo areas, so after fit=contain).
     """
     if isinstance(cfg, SphereConfig):
         brightness, eff = prepare_image(source, cfg)
-        return ThicknessField(brightness, eff), eff
-    if len(source) != len(cfg):
-        raise ValueError("one config per photo needed")
-    fields = [ThicknessField(*prepare_image(src, c), wrap=False) for src, c in zip(source, cfg)]
-    field = MultiField(fields)
-    return field, field.cfg
+        field: ThicknessField | MultiField | DecoratedField = ThicknessField(brightness, eff)
+    else:
+        if len(source) != len(cfg):
+            raise ValueError("one config per photo needed")
+        field = MultiField([ThicknessField(*prepare_image(src, c), wrap=False)
+                            for src, c in zip(source, cfg)])
+        eff = field.cfg
+    if decoration is not None:
+        deco = (decoration.astype(np.float32) if isinstance(decoration, np.ndarray)
+                else load_grayscale(decoration))
+        field = DecoratedField(field, deco)
+    return field, eff
 
 
 def top_edge_slope(cfg: SphereConfig) -> float | None:
