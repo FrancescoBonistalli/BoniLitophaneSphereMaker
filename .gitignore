@@ -15,3 +15,6 @@ presets/*
 !presets/.gitkeep
 *.stl
 3mf/
+
+# Batte's light: his notes, code and STLs (reference, kept locally)
+/tappo con luce Batte/

@@ -274,7 +274,7 @@ Models: `screw-lid` and `cr123a` (sections below).
 ## CR123A battery cap (`--model cr123a`, `caps/cr123a/battery_cap.py`)
 
 Batte's light (a friend's design; his notes, code and STLs were given in
-`tappo con luce Batte/`, not part of the package): CR123A battery + down in a
+`tappo con luce Batte/`, gitignored: only local copies, not part of the package): CR123A battery + down in a
 tube hanging inside the ball, 5 mm LED in a seat at the tube bottom
 (`led_offset` 1.27 so its + leg is under the battery's +), - leg in a slot,
 soldered in a pocket to a 0.05 strip up the battery's side, over its - top.
