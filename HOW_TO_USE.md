@@ -6,7 +6,7 @@ photo (none is chosen at startup: the preview shows a plain ball), move the
 sliders while watching the preview (orange = photo hidden by
 the cap, warnings below the ball; tone, mesh and cap settings appear with
 **Avanzate**), click **Genera**: `output/<name>_cap.stl`
-(ball + cap, already upside down for printing) and `output/lid.stl`.
+(ball + cap, already upside down for printing) and `output/lids/lid.stl`.
 **Impostazioni → Salva…** stores all the parameters under a name
 (`presets/<name>.toml`); pick it from the list next time to reuse them for
 another ball (the photo is not part of it). An orange **↺** next to a field
@@ -20,7 +20,7 @@ The **–** / **□** buttons on the right of *Tappo luce* and *Genera* reduce
 that section to its title row (it stays in its place, at the bottom; the
 tabs get the room) or expand it again; the choice is remembered.
 **Solo tappo** (in *Tappo luce*): **Genera** makes only the lid of the chosen
-model (`output/lid.stl`, or `<name>_lid…` with non-default measurements), no
+model (`output/lids/lid.stl`, or `<name>_lid…` with non-default measurements), no
 ball and no photo needed; the other two boxes are greyed out meanwhile.
 **Solo alloggio luce** (next to them or on the row below, depending on the window width; only with *Avanzate*): **Genera** makes only
 the light housing of the chosen model, without the ball — threaded disc,
@@ -62,7 +62,7 @@ is also the hanger) is the same for every ball, so it has its own command:
 uv run litho-cap output/photo.stl   # every ball
 uv run litho-lid                    # once
 ```
-→ `output/photo_cap.stl` (ball + cap, one piece) and `output/lid.stl`.
+→ `output/photo_cap.stl` (ball + cap, one piece) and `output/lids/lid.stl`.
 Print the ball **upside down** (cap on the bed), or add `--flip` to get it
 already in that orientation; the lid is written plate down, ready to print.
 If you pass cut/thread/cap-height options to litho-cap, it prints the
@@ -89,7 +89,7 @@ the ball.
 
 ```bash
 uv run litho-cap output/photo.stl --model cr123a   # every ball
-uv run litho-lid --model cr123a                     # once -> output/lid_cr123a.stl
+uv run litho-lid --model cr123a                     # once -> output/lids/lid_cr123a.stl
 ```
 Inside (battery, cone, LED seat, slot, solder pocket, dome) and the hook the
 measurements are Batte's, placed from the disc top where the lid bears, as he

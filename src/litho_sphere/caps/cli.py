@@ -23,7 +23,12 @@ from pathlib import Path  # noqa: E402
 
 import trimesh  # noqa: E402
 
-from litho_sphere.caps.models import CAP_MODELS, DEFAULT_CAP_MODEL, CapModel  # noqa: E402
+from litho_sphere.caps.models import (  # noqa: E402
+    CAP_MODELS,
+    DEFAULT_CAP_MODEL,
+    LID_DIR,
+    CapModel,
+)
 from litho_sphere.caps.screw_lid.light_cap import flip_for_printing  # noqa: E402
 from litho_sphere.export import check_mesh, export_stl  # noqa: E402
 from litho_sphere.sphere.cli import _Timer  # noqa: E402
@@ -152,9 +157,9 @@ def main(argv: list[str] | None = None) -> int:
         changed = [f"{_opt(n)} {getattr(cfg, n):g}" for n in model.lid_shared
                    if getattr(cfg, n) != d[n]]
         cmd = f"uv run litho-lid{_model_opt(model)}"
+        std = OUTPUT_DIR / LID_DIR / model.lid_file
         print("Lid: " + (f"needs `{cmd} {' '.join(changed)}` (cap parameters changed)"
-                         if changed else f"the standard one ({OUTPUT_DIR / model.lid_file}, "
-                         f"`{cmd}` if missing)"))
+                         if changed else f"the standard one ({std}, `{cmd}` if missing)"))
     return 0 if ok else 1
 
 
@@ -171,7 +176,7 @@ def build_lid_parser(model: CapModel | None = None) -> argparse.ArgumentParser:
                     "axial clearance, neck).",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    p.add_argument("-o", "--output", type=Path, default=OUTPUT_DIR / model.lid_file,
+    p.add_argument("-o", "--output", type=Path, default=OUTPUT_DIR / LID_DIR / model.lid_file,
                    help="lid STL")
     _add_model(p, model)
     _add_params(p, model, model.lid_params(), f"{model.key} lid parameters (mm)")

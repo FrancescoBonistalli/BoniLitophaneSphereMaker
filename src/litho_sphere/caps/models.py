@@ -748,6 +748,8 @@ CR123A = CapModel(
 
 CAP_MODELS: dict[str, CapModel] = {m.key: m for m in (SCREW_LID, CR123A)}
 DEFAULT_CAP_MODEL = next(iter(CAP_MODELS))
+# Lids go to their own folder inside the output one (litho-lid, GUI).
+LID_DIR = "lids"
 
 
 def model_of(cfg) -> CapModel:

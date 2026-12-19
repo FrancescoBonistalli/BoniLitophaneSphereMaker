@@ -275,7 +275,7 @@ def test_cli(tmp_path, capsys):
     assert main([str(src), "--model", "cr123a", "--flip"]) == 0
     out = capsys.readouterr().out
     assert "model cr123a" in out and "interference: none" in out
-    assert "output/lid_cr123a.stl" in out and "litho-lid --model cr123a" in out
+    assert "output/lids/lid_cr123a.stl" in out and "litho-lid --model cr123a" in out
     assert main([str(src), "--model", "cr123a", "--battery-top-gap", "2.3",
                  "-o", str(tmp_path / "b2.stl")]) == 0
     assert "litho-lid --model cr123a --battery-top-gap 2.3" in capsys.readouterr().out

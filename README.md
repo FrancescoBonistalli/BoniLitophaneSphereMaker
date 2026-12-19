@@ -54,7 +54,7 @@ Main options (`uv run litho-sphere --help` for all; every default value is in
 `uv run litho-cap output/ball.stl` cuts the top of a ball and adds an integral
 threaded cap with a housing for a small battery LED light:
 `output/ball_cap.stl` (`--flip` = print orientation). The screw lid does not
-depend on the ball: `uv run litho-lid` makes it once, `output/lid.stl`, plate
+depend on the ball: `uv run litho-lid` makes it once, `output/lids/lid.stl`, plate
 on the bed. If you change cut, thread or cap height for litho-cap, litho-cap
 prints the matching litho-lid command. Defaults in
 [`src/litho_sphere/caps/screw_lid/defaults.toml`](src/litho_sphere/caps/screw_lid/defaults.toml),
@@ -62,7 +62,7 @@ options with `--help` on each command. This is the cap model `screw-lid`
 (the default); `--model KEY` picks another one, with its own options
 (models: `src/litho_sphere/caps/models.py`): `--model cr123a` = a CR123A
 battery + 5 mm LED in a tube hanging inside, the lid presses the contact
-(tight = on), lid `output/lid_cr123a.stl` (solid, with a hook on top;
+(tight = on), lid `output/lids/lid_cr123a.stl` (solid, with a hook on top;
 `--lid-pattern batte` adds the relief of Batte's decorated lid).
 `litho-housing [--model KEY]` makes the light housing alone (no ball), to
 test-print the light and the lid.

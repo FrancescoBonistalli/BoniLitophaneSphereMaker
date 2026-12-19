@@ -81,7 +81,7 @@ def test_jobs_options(tmp_path):
     assert [j.title for j in jobs] == ["Palla", "Tappo", "Coperchio"]
     assert jobs[0].argv[-3:] == ["p.jpg", "-o", str(tmp_path / "x.stl")]  # only defaults
     assert jobs[1].argv[-1] == "--flip"
-    assert jobs[2].output == tmp_path / "lid.stl"  # standard lid
+    assert jobs[2].output == tmp_path / "lids" / "lid.stl"  # standard lid, own folder
 
     jobs = build_jobs(Path("p.jpg"), "x", {**defaults, "lat_max": 60.0, "invert": True},
                       {**cap, "cut_diameter": 42.0, "neck_hole_diameter": 14.0}, False,
@@ -89,13 +89,13 @@ def test_jobs_options(tmp_path):
     assert jobs[0].argv[-3:] == ["--lat-max", "60", "--invert"]
     assert "--cut-diameter" in jobs[1].argv and "--neck-hole-diameter" not in jobs[1].argv
     assert "--flip" not in jobs[1].argv
-    assert jobs[2].argv[-6:] == ["-o", str(tmp_path / "x_lid.stl"), "--cut-diameter", "42",
-                                 "--neck-hole-diameter", "14"]
+    assert jobs[2].argv[-6:] == ["-o", str(tmp_path / "lids" / "x_lid.stl"),
+                                 "--cut-diameter", "42", "--neck-hole-diameter", "14"]
     assert len(build_jobs(Path("p.jpg"), "x", defaults, None, False, tmp_path)) == 1
     jobs = build_jobs(Path("p.jpg"), "x", {**defaults, "pan_y": -30.0}, None, False, tmp_path)
     assert jobs[0].argv[-2:] == ["--pan-y", "-30"]
     # "Solo tappo": the lid job alone, the same as the third one above.
-    assert lid_job("x", cap, tmp_path).output == tmp_path / "lid.stl"
+    assert lid_job("x", cap, tmp_path).output == tmp_path / "lids" / "lid.stl"
     big = {**cap, "cut_diameter": 42.0}
     jobs = build_jobs(Path("p.jpg"), "x", dict(defaults), big, True, tmp_path)
     assert lid_job("x", big, tmp_path) == jobs[2]
@@ -771,7 +771,7 @@ def test_lid_pattern(tmp_path, monkeypatch):
     assert first and second and first != second and width == ui.PARAM_PICTURE[0]
     job = seen["job"]
     assert job.argv[-2:] == ["--lid-pattern", "batte"]
-    assert job.output == tmp_path / "rosso_lid_cr123a.stl"
+    assert job.output == tmp_path / "lids" / "rosso_lid_cr123a.stl"
 
 
 def test_info_popups(tmp_path, monkeypatch):

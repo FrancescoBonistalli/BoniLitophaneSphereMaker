@@ -33,7 +33,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from litho_sphere.caps.models import CAP_MODELS, DEFAULT_CAP_MODEL, CapModel
+from litho_sphere.caps.models import CAP_MODELS, DEFAULT_CAP_MODEL, LID_DIR, CapModel
 from litho_sphere.decorations import DECORATIONS_DIR
 from litho_sphere.sphere.config import (
     PHOTO_KEYS,
@@ -177,16 +177,17 @@ def _photo_opts(per_photo: list[dict], defaults: dict) -> list[str]:
 def lid_job(name: str, cap: dict, out_dir: Path,
             cap_model: str = DEFAULT_CAP_MODEL) -> Job | None:
     """The litho-lid command for the cap model `cap_model` with the parameters
-    `cap`, None if the model has no lid. The lid goes to out_dir/<model's
-    lid_file, lid.stl>, or <name>_<lid_file> if its parameters differ from the
-    defaults."""
+    `cap`, None if the model has no lid. The lid goes to out_dir/LID_DIR/
+    <model's lid_file, lid.stl>, or <name>_<lid_file> if its parameters differ
+    from the defaults."""
     model = CAP_MODELS[cap_model]
     if model.make_lid is None:
         return None
     params = model.lid_params()
     lid_opts = _opts({k: v for k, v in cap.items() if k in params}, model.defaults())
     model_opt = [] if cap_model == DEFAULT_CAP_MODEL else ["--model", cap_model]
-    lid = out_dir / (model.lid_file if not lid_opts else f"{name}_{model.lid_file}")
+    lid = out_dir / LID_DIR / (model.lid_file if not lid_opts
+                               else f"{name}_{model.lid_file}")
     return Job("Coperchio", _py("litho_sphere.caps.cli", "lid_main")
                + ["-o", str(lid)] + model_opt + lid_opts, lid)
 

@@ -104,9 +104,9 @@ Output format: binary **STL**.
 - Commits: only when the user asks; one commit per request. Title = short
   English imperative, like the existing log ("Add option to generate only the
   lid"), no body needed, **no Co-Authored-By / Claude attribution line**.
-- Folders: `photos/` = input photos, `output/` = production (balls, caps,
-  lid), `output/test/` = test/prototype outputs, `presets/` = GUI named
-  settings (small TOML). Their content is gitignored; each holds a tracked
+- Folders: `photos/` = input photos, `output/` = production (balls, caps;
+  lids in `output/lids/`, `LID_DIR`, made when needed), `output/test/` =
+  test/prototype outputs, `presets/` = GUI named settings (small TOML). Their content is gitignored; each holds a tracked
   `.gitkeep` so a clone has the empty folders. Tests write to pytest's
   `tmp_path`, never to `output/`.
 - `decorations/` = standard pictures (snowflake, …) drawn in code by
@@ -328,7 +328,7 @@ merge in float32 (non-watertight lid). Lid file
 ## Light cap (`litho-cap`, `caps/screw_lid/light_cap.py`)
 
 Model `screw-lid` (default). `uv run litho-cap ball.stl [--flip]` -> `ball_cap.stl`; `uv run litho-lid`
--> `output/lid.stl` (plate down). The lid doesn't depend on the ball (`_lid(cfg,
+-> `output/lids/lid.stl` (plate down). The lid doesn't depend on the ball (`_lid(cfg,
 cut_z)` / `make_lid`; test checks it equals the one add_light_cap screws on),
 so it is made once; `LID_ONLY` params are litho-lid options only, `LID_SHARED`
 ones are on both and litho-cap prints the litho-lid command when they differ
