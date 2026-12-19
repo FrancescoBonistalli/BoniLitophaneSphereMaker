@@ -3,6 +3,8 @@
 `litho-cap ball.stl` -> ball_cap.stl (ball cut + cap + light housing).
 `litho-lid`          -> output/lid.stl (the lid; the same for every ball,
                         make it once).
+`litho-housing`      -> output/housing.stl (the light housing alone, no
+                        ball: test prints of the light and the lid).
 `--model KEY` picks the cap model (models.CAP_MODELS, default the first:
 the threaded cap + screw lid of light_cap.py); each model has its own options
 (`litho-cap --model KEY --help`).
@@ -25,6 +27,7 @@ from litho_sphere.caps.models import CAP_MODELS, DEFAULT_CAP_MODEL, CapModel  # 
 from litho_sphere.caps.screw_lid.light_cap import flip_for_printing  # noqa: E402
 from litho_sphere.export import check_mesh, export_stl  # noqa: E402
 from litho_sphere.sphere.cli import _Timer  # noqa: E402
+from litho_sphere.sphere.config import load_defaults  # noqa: E402
 
 OUTPUT_DIR = Path("output")
 
@@ -191,6 +194,59 @@ def lid_main(argv: list[str] | None = None) -> int:
     export_stl(res.lid, args.output)
     state = "watertight, OK to print" if rep.printable else "NOT watertight/consistent"
     print(f"Lid     {args.output} ({rep.faces:,} triangles, {rep.volume_mm3 / 1000:.2f} cm3, "
+          f"{state}), model {model.key}")
+    for line in res.summary:
+        print(f"        {line}")
+    bad = {k: v for k, v in res.interference_mm3.items() if v > 1e-3}
+    print("        interference: " + (", ".join(f"{k} {v:.2f} mm3" for k, v in bad.items())
+                                     if bad else "none"))
+    ok = rep.printable and not bad
+    print(f"\n{'Done' if ok else 'Finished WITH ERRORS'} - total time "
+          f"{time.perf_counter() - _T_START:.1f} s (in print orientation)")
+    return 0 if ok else 1
+
+
+# ---------------------------------------------------------------- litho-housing
+def build_housing_parser(model: CapModel | None = None) -> argparse.ArgumentParser:
+    model = model or CAP_MODELS[DEFAULT_CAP_MODEL]
+    d = load_defaults()
+    p = argparse.ArgumentParser(
+        prog="litho-housing",
+        description="Make the light housing of a cap model alone, without the ball: what "
+                    "litho-cap adds to a ball of the given diameter and wall (threaded "
+                    "disc, inner base, light housing / battery tube), upside down like "
+                    "the ball. For test prints of the light and the lid.",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
+    p.add_argument("-o", "--output", type=Path, default=OUTPUT_DIR / model.housing_file,
+                   help="housing STL")
+    p.add_argument("--diameter", type=float, default=d["diameter"],
+                   help="outer diameter of the ball it is for (litho-sphere --diameter)")
+    p.add_argument("--wall", type=float, default=d["base_thickness"],
+                   help="plain wall of that ball (litho-sphere --base-thickness)")
+    _add_model(p, model)
+    _add_params(p, model, model.cap_params(), f"{model.key} cap parameters (mm)")
+    return p
+
+
+def housing_main(argv: list[str] | None = None) -> int:
+    model = _model("litho-housing", argv)
+    args = build_housing_parser(model).parse_args(argv)
+    if model.make_housing is None:
+        print(f"error: cap model {model.key} can't make its housing alone", file=sys.stderr)
+        return 2
+    radius = args.diameter / 2
+    try:
+        if not 0 < args.wall < radius:
+            raise ValueError("need 0 < wall < diameter / 2")
+        res = model.make_housing(_config(model, args), radius, radius - args.wall)
+    except ValueError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    rep = check_mesh(res.housing)
+    export_stl(res.housing, args.output)
+    state = "watertight, OK to print" if rep.printable else "NOT watertight/consistent"
+    print(f"Housing {args.output} ({rep.faces:,} triangles, {rep.volume_mm3 / 1000:.2f} cm3, "
           f"{state}), model {model.key}")
     for line in res.summary:
         print(f"        {line}")

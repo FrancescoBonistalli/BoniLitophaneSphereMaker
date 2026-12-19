@@ -192,3 +192,26 @@ def test_cli_other_model(tmp_path, capsys, ring_model):
         main([str(src), "--model", "nope"])
     assert lid_main(["--model", "ring", "-o", str(tmp_path / "l.stl")]) == 2
     assert "no separate lid" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("key", ["screw-lid", "cr123a"])
+def test_housing_alone(key, tmp_path, capsys):
+    """litho-housing: the cap's housing without the ball (disc + inner base +
+    housing / battery tube), the same solid litho-cap adds, upside down on
+    z = 0, closed, nothing touching the light; for any ball size."""
+    from litho_sphere.caps.cli import housing_main
+    from litho_sphere.caps.models import CAP_MODELS
+
+    m = CAP_MODELS[key]
+    res = m.make_housing(m.config(), 40.0, 38.4)
+    rep = check_mesh(res.housing)
+    assert rep.printable and all(v < 1e-3 for v in res.interference_mm3.values())
+    v = res.housing.vertices
+    assert v[:, 2].min() == pytest.approx(0, abs=1e-6)
+    # Upside down: the disc on the bed is the cut, as wide as the thread.
+    bed = v[v[:, 2] < 1e-6]
+    assert np.hypot(bed[:, 0], bed[:, 1]).max() < m.config().cut_diameter / 2
+    out = tmp_path / "h.stl"
+    assert housing_main(["--model", key, "--diameter", "100", "-o", str(out)]) == 0
+    assert "interference: none" in capsys.readouterr().out and out.is_file()
+    assert housing_main(["--model", key, "--wall", "0"]) == 2

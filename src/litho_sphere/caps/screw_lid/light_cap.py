@@ -389,7 +389,7 @@ def add_light_cap(ball: trimesh.Trimesh, cfg: CapConfig | None = None) -> CapRes
     voids = p["pocket"] + p["led_hole"]
     body = body + p["disc"] - voids
 
-    cap_only = (added.trim_by_plane((0, 0, -1), -g.cut_z) + p["disc"]) - voids
+    cap_only = cap_body(p, g)
     interference = {
         "lid/cap": (p["lid"] ^ p["disc"]).volume(),
         "lid/light": (p["lid"] ^ p["light"]).volume(),
@@ -404,6 +404,28 @@ def add_light_cap(ball: trimesh.Trimesh, cfg: CapConfig | None = None) -> CapRes
     ]
     return CapResult(_to_trimesh(body), _to_trimesh(p["lid"]), g, interference, warnings,
                      summary)
+
+
+def cap_body(p: dict[str, mf.Manifold], g: CapGeometry) -> mf.Manifold:
+    """What the cap adds to the ball, alone: threaded disc + inner base +
+    housing, minus the pocket and LED hole (no ball wall)."""
+    added = (p["base"] + p["housing"]).trim_by_plane((0, 0, -1), -g.cut_z)
+    return added + p["disc"] - (p["pocket"] + p["led_hole"])
+
+
+def make_housing(cfg: CapConfig | None, radius: float,
+                 inner_radius: float) -> tuple[trimesh.Trimesh, float]:
+    """The light housing alone, as litho-cap adds it to a ball with these
+    outer / inner radii (plain wall), without the ball's wall: threaded disc,
+    inner base (out to the middle of the wall), housing. Upside down like
+    the ball (disc top on the bed), for test prints of the light and lid.
+    Also its interference with the light in mm3 (0 expected)."""
+    cfg = cfg or CapConfig()
+    g = CapGeometry.compute(cfg, radius, inner_radius)
+    g.base_radius = (radius + inner_radius) / 2
+    p = cap_parts(cfg, g)
+    body = cap_body(p, g)
+    return flip_for_printing(_to_trimesh(body)), (p["light"] ^ body).volume()
 
 
 def make_lid(cfg: CapConfig | None = None) -> tuple[trimesh.Trimesh, float]:

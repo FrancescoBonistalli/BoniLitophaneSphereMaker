@@ -15,6 +15,7 @@ dependencies = [
 litho-sphere = "litho_sphere.sphere.cli:main"
 litho-cap = "litho_sphere.caps.cli:main"
 litho-lid = "litho_sphere.caps.cli:lid_main"
+litho-housing = "litho_sphere.caps.cli:housing_main"
 litho-ui = "litho_sphere.ui:main"
 
 [dependency-groups]

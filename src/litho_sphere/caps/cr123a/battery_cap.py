@@ -48,6 +48,7 @@ from litho_sphere.caps.screw_lid.light_cap import (
     _to_manifold,
     _to_trimesh,
     _wall_vertices,
+    flip_for_printing,
     inner_base,
     join_wall,
     measure_ball,
@@ -500,7 +501,7 @@ def add_battery_cap(ball: trimesh.Trimesh,
     body = (_to_manifold(ball) + added).trim_by_plane((0, 0, -1), -g.cut_z)  # keep z <= cut
     body = body + p["disc"] - p["voids"]
 
-    cap_only = (added.trim_by_plane((0, 0, -1), -g.cut_z) + p["disc"]) - p["voids"]
+    cap_only = cap_body(p, g)
     interference = {
         "lid/cap": (p["lid"] ^ cap_only).volume(),
         "lid/battery": (p["lid"] ^ p["battery"]).volume(),
@@ -518,6 +519,30 @@ def add_battery_cap(ball: trimesh.Trimesh,
     ]
     return BatteryCapResult(_to_trimesh(body), _to_trimesh(p["lid"]), g, interference,
                             warnings, summary)
+
+
+def cap_body(p: dict[str, mf.Manifold], g: BatteryGeometry) -> mf.Manifold:
+    """What the cap adds to the ball, alone: threaded disc + inner base +
+    battery tube, minus the bore, LED seat, slot and pocket (no ball wall)."""
+    added = (p["base"] + p["tube"]).trim_by_plane((0, 0, -1), -g.cut_z)
+    return added + p["disc"] - p["voids"]
+
+
+def make_housing(cfg: BatteryCapConfig | None, radius: float,
+                 inner_radius: float) -> tuple[trimesh.Trimesh, dict[str, float]]:
+    """The light housing alone, as litho-cap adds it to a ball with these
+    outer / inner radii (plain wall), without the ball's wall: threaded disc,
+    inner base (out to the middle of the wall), battery tube with the LED
+    seat. Upside down like the ball (disc top on the bed; Batte: supports
+    only inside the tube), for test prints of battery, LED and lid. Also its
+    interference with the battery and the LED in mm3 (0 expected)."""
+    cfg = cfg or BatteryCapConfig()
+    g = BatteryGeometry.compute(cfg, radius, inner_radius)
+    g.base_radius = (radius + inner_radius) / 2
+    p = cap_parts(cfg, g)
+    body = cap_body(p, g)
+    return flip_for_printing(_to_trimesh(body)), {
+        "battery/cap": (p["battery"] ^ body).volume(), "led/cap": (p["led"] ^ body).volume()}
 
 
 def make_lid(cfg: BatteryCapConfig | None = None) -> tuple[trimesh.Trimesh, float]:

@@ -59,6 +59,13 @@ class LidResult:
     summary: list[str]  # report lines (litho-lid prints them)
 
 
+@dataclass
+class HousingResult:
+    housing: trimesh.Trimesh  # print orientation (upside down, like the ball)
+    interference_mm3: dict[str, float]  # with the light (0 expected)
+    summary: list[str]  # report lines (litho-housing prints them)
+
+
 @dataclass(frozen=True)
 class CapModel:
     """One cap generator.
@@ -82,6 +89,11 @@ class CapModel:
     add_cap: Callable[[trimesh.Trimesh, Any], Any]
     preview: Callable[[Any, float, float], CapPreview]
     make_lid: Callable[[Any], LidResult] | None = None
+    # The light housing alone (what add_cap adds, no ball wall) for a ball
+    # of (outer, inner) radius: (cfg, radius, inner_radius) -> HousingResult.
+    # None = the model can't make it.
+    make_housing: Callable[[Any, float, float], HousingResult] | None = None
+    housing_file: str = "housing.stl"  # its standard name, in output/
     lid_only: tuple[str, ...] = ()  # parameters that shape only the lid (litho-lid)
     lid_shared: tuple[str, ...] = ()  # needed by both: the lid fits only with the same values
     lid_file: str = "lid.stl"  # the standard lid, in output/
@@ -300,6 +312,15 @@ def _screw_lid_lid(cfg: light_cap.CapConfig) -> LidResult:
          f"{cfg.neck_diameter:g}: gap {gap:.2f} mm per side)")])
 
 
+def _screw_lid_housing(cfg: light_cap.CapConfig, radius: float,
+                       inner_radius: float) -> HousingResult:
+    mesh, light_mm3 = light_cap.make_housing(cfg, radius, inner_radius)
+    return HousingResult(mesh, {"light/cap": light_mm3}, [
+        (f"for a ball of diameter {2 * radius:g}, wall {radius - inner_radius:g} mm: "
+         f"cut diameter {cfg.cut_diameter:g}, cap {cfg.cap_height:g} mm high"),
+        "print it like the ball: upside down, disc on the bed"])
+
+
 SCREW_LID = CapModel(
     key="screw-lid",
     title="Lucina a batteria, coperchio a vite",
@@ -355,6 +376,7 @@ SCREW_LID = CapModel(
     add_cap=light_cap.add_light_cap,
     preview=_screw_lid_preview,
     make_lid=_screw_lid_lid,
+    make_housing=_screw_lid_housing,
     picture=_screw_lid_picture,
     lid_only=light_cap.LID_ONLY,
     lid_shared=light_cap.LID_SHARED,
@@ -587,6 +609,16 @@ def _battery_lid(cfg: battery_cap.BatteryCapConfig) -> LidResult:
          "skirt, under the ceiling and the dome")])
 
 
+def _battery_housing(cfg: battery_cap.BatteryCapConfig, radius: float,
+                     inner_radius: float) -> HousingResult:
+    mesh, inter = battery_cap.make_housing(cfg, radius, inner_radius)
+    return HousingResult(mesh, inter, [
+        (f"for a ball of diameter {2 * radius:g}, wall {radius - inner_radius:g} mm: "
+         f"cut diameter {cfg.cut_diameter:g}, {cfg.thread_turns:g} turns of thread"),
+        ("print it like the ball: upside down, disc on the bed, supports only inside "
+         "the battery tube")])
+
+
 CR123A = CapModel(
     key="cr123a",
     title="Pila CR123A e LED (luce di Batte), coperchio interruttore",
@@ -678,6 +710,7 @@ CR123A = CapModel(
     add_cap=battery_cap.add_battery_cap,
     preview=_battery_preview,
     make_lid=_battery_lid,
+    make_housing=_battery_housing,
     picture=_battery_picture,
     ranges={"thread_turns": (battery_cap.TURNS_MIN, battery_cap.TURNS_MAX, 0.25)},
     readouts={"thread_turns": lambda c: (
@@ -687,6 +720,7 @@ CR123A = CapModel(
     lid_only=battery_cap.LID_ONLY,
     lid_shared=battery_cap.LID_SHARED,
     lid_file="lid_cr123a.stl",
+    housing_file="housing_cr123a.stl",
 )
 
 CAP_MODELS: dict[str, CapModel] = {m.key: m for m in (SCREW_LID, CR123A)}

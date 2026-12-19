@@ -22,6 +22,12 @@ tabs get the room) or expand it again; the choice is remembered.
 **Solo tappo** (in *Tappo luce*): **Genera** makes only the lid of the chosen
 model (`output/lid.stl`, or `<name>_lid…` with non-default measurements), no
 ball and no photo needed; the other two boxes are greyed out meanwhile.
+**Solo alloggio luce** (under it, only with *Avanzate*): **Genera** makes only
+the light housing of the chosen model, without the ball — threaded disc,
+inner base and light housing / battery tube, for the current ball diameter
+and wall, upside down like the ball (`output/housing….stl`) — a small print
+to try the light and the lid; the other boxes are greyed out meanwhile.
+Command line: `uv run litho-housing [--model KEY] [--diameter 80] [--wall 1.6]`.
 **Avanzate → Tappo luce** starts with **Modello**, the list of cap +
 light-housing models (*Lucina a batteria, coperchio a vite* and *Pila CR123A e
 LED (luce di Batte), coperchio interruttore*, see below);

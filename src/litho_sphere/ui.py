@@ -223,6 +223,27 @@ def build_jobs(photo: Path | list[Path], name: str, sphere: dict, cap: dict | No
     return jobs if lid is None else [*jobs, lid]
 
 
+def housing_job(name: str, sphere: dict, cap: dict, out_dir: Path,
+                cap_model: str = DEFAULT_CAP_MODEL) -> Job | None:
+    """The litho-housing command: the light housing of `cap_model` alone, for
+    a ball with the `sphere` diameter and plain wall (base_thickness); None if
+    the model can't make it. Goes to out_dir/<model's housing_file>, or
+    <name>_<housing_file> if anything differs from the defaults."""
+    model = CAP_MODELS[cap_model]
+    if model.make_housing is None:
+        return None
+    d = SphereConfig()
+    ball = {"diameter": sphere.get("diameter", d.diameter),
+            "wall": sphere.get("base_thickness", d.base_thickness)}
+    params = model.cap_params()
+    opts = (_opts(ball, {"diameter": d.diameter, "wall": d.base_thickness})
+            + _opts({k: v for k, v in cap.items() if k in params}, model.defaults()))
+    model_opt = [] if cap_model == DEFAULT_CAP_MODEL else ["--model", cap_model]
+    out = out_dir / (model.housing_file if not opts else f"{name}_{model.housing_file}")
+    return Job("Alloggio luce", _py("litho_sphere.caps.cli", "housing_main")
+               + ["-o", str(out)] + model_opt + opts, out)
+
+
 def list_photos(folder: Path) -> list[Path]:
     if not folder.is_dir():
         return []
@@ -1321,6 +1342,7 @@ def run_gui(workdir: Path) -> None:
             self.use_cap = tk.BooleanVar(value=True)
             self.flip = tk.BooleanVar(value=True)
             self.lid_only = tk.BooleanVar(value=False)
+            self.housing_only = tk.BooleanVar(value=False)
             hints = {"cap": "Taglia la cima della palla e aggiunge il tappo con l'alloggio "
                             "per la lucina; Genera fa anche il coperchio, se il modello ne "
                             "ha uno (modello e misure nelle Avanzate, scheda «Tappo "
@@ -1329,25 +1351,42 @@ def run_gui(workdir: Path) -> None:
                              "stampa (tappo appoggiato sul piatto).",
                      "lid": "Genera fa solo il tappo da avvitare (il coperchio) del modello "
                             "scelto, con le sue misure: niente palla, la foto non serve. "
-                            "Le altre due caselle intanto non contano."}
-            self.cap_check = ttk.Checkbutton(box, text="Aggiungi il tappo (+ coperchio)",
+                            "Le altre caselle intanto non contano.",
+                     "housing": "Genera fa solo il corpo dell'alloggio luce del modello "
+                                "scelto, senza la palla: disco filettato, base interna e "
+                                "alloggio della lucina (o tubo della pila), per le misure "
+                                "di diametro e parete della palla attuali. Capovolto come "
+                                "la palla. Serve per provare lucina e coperchio con una "
+                                "stampa piccola; la foto non serve. Le altre caselle "
+                                "intanto non contano. Solo con «Avanzate»."}
+            row = ttk.Frame(box)
+            row.pack(fill="x")
+            # Second row, shown only with "Avanzate" (show_advanced).
+            self.housing_row = ttk.Frame(box)
+            self.cap_check = ttk.Checkbutton(row, text="Aggiungi il tappo (+ coperchio)",
                                              variable=self.use_cap)
-            self.flip_check = ttk.Checkbutton(box, text="Capovolta, pronta da stampare",
+            self.flip_check = ttk.Checkbutton(row, text="Capovolta, pronta da stampare",
                                               variable=self.flip)
-            lid = ttk.Checkbutton(box, text="Solo tappo", variable=self.lid_only)
-            for w, key in ((self.cap_check, "cap"), (self.flip_check, "flip"), (lid, "lid")):
+            self.lid_check = ttk.Checkbutton(row, text="Solo tappo", variable=self.lid_only)
+            self.housing_check = ttk.Checkbutton(self.housing_row, text="Solo alloggio luce",
+                                                 variable=self.housing_only)
+            for w, key in ((self.cap_check, "cap"), (self.flip_check, "flip"),
+                           (self.lid_check, "lid"), (self.housing_check, "housing")):
                 w.pack(side="left")
-                self._info(box, hints[key]).pack(side="left", padx=(0, 16))
+                self._info(w.master, hints[key]).pack(side="left", padx=(0, 16))
 
             def cap_toggled(*_a) -> None:  # also when a preset sets it
-                only = self.lid_only.get()
+                lid, housing = self.lid_only.get(), self.housing_only.get()
+                only = lid or housing
                 self.cap_check.configure(state="disabled" if only else "normal")
                 self.flip_check.configure(
                     state="normal" if self.use_cap.get() and not only else "disabled")
+                self.lid_check.configure(state="disabled" if housing else "normal")
+                self.housing_check.configure(state="disabled" if lid else "normal")
                 self.schedule_preview()
 
-            self.use_cap.trace_add("write", cap_toggled)
-            self.lid_only.trace_add("write", cap_toggled)
+            for var in (self.use_cap, self.lid_only, self.housing_only):
+                var.trace_add("write", cap_toggled)
 
         def _panel(self, parent, key: str, title: str, padding=0) -> ttk.Frame:
             """Section under the tabs with a title row: "–" reduces it to that
@@ -1406,6 +1445,11 @@ def run_gui(workdir: Path) -> None:
                     self.notebook.add(page)  # back in its original place
                 else:
                     self.notebook.hide(page)
+            if self.advanced.get():  # "Solo alloggio luce": advanced only
+                self.housing_row.pack(fill="x", pady=(2, 0))
+            else:
+                self.housing_row.pack_forget()
+                self.housing_only.set(False)
             self.update_adv_note()
             if save:
                 try:
@@ -2028,6 +2072,9 @@ def run_gui(workdir: Path) -> None:
             if self.lid_only.get():
                 self.generate_lid()
                 return
+            if self.housing_only.get():
+                self.generate_housing()
+                return
             multi = self.multi.get()
             try:
                 cfg, _ = self.configs()  # validate
@@ -2088,6 +2135,29 @@ def run_gui(workdir: Path) -> None:
                 messagebox.showerror("Nome file", "Il nome non può contenere «/».")
                 return
             self._start([lid_job(name, cap, self.out_dir, m.key)], False)
+
+        def generate_housing(self) -> None:
+            """"Solo alloggio luce": only the selected model's light housing,
+            no ball (no photo needed), for the ball's diameter and wall."""
+            m = self.cap_model()
+            if m.make_housing is None:
+                messagebox.showerror("Solo alloggio luce", f"Il modello «{m.title}» non sa "
+                                     "fare l'alloggio luce da solo.")
+                return
+            try:
+                cap = {k: p.get() for k, p in self.cap_params.items()}
+                m.config(**cap)  # validate
+                sphere = self.sphere_values()
+                SphereConfig(**sphere)  # validate
+            except (ValueError, TypeError) as e:
+                messagebox.showerror("Parametri non validi", str(e))
+                return
+            photo = None if self.multi.get() else self.photo_path()
+            name = self.name_var.get().strip() or (photo.stem if photo else "alloggio")
+            if "/" in name:
+                messagebox.showerror("Nome file", "Il nome non può contenere «/».")
+                return
+            self._start([housing_job(name, sphere, cap, self.out_dir, m.key)], False)
 
         def _start(self, jobs: list[Job], drop_ball: bool) -> None:
             self.cancelled = False

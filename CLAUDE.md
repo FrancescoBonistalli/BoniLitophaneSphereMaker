@@ -159,7 +159,11 @@ still apply, "⚙ avanzate modificate" shows when they differ from the defaults;
 the cap on/off + "capovolta" + "Solo tappo" checkboxes are always visible,
 `_cap_options`; "Solo tappo" (`lid_only`, not saved in presets) greys out the
 other two and Generate runs only `lid_job` (`generate_lid`, no photo needed)
-— `test_lid_only`;
+— `test_lid_only`; "Solo alloggio luce" (`housing_only`, second row
+`housing_row` shown only with "Avanzate", cleared when it is turned off)
+greys out the other three ("Solo tappo" greys it out too) and Generate runs
+only `housing_job` (`generate_housing`: litho-housing for the ball's
+diameter + base_thickness) — `test_housing_only`, `test_housing_job`;
 "Più foto" tab `_multi_page`: `slots` = [{path, raw field contents, sector}],
 one editor (`slot_params`) loaded with the selected slot, `_resector` gives
 full-width photos the new sector when photos are added/removed, the main
@@ -246,7 +250,11 @@ own parameter dataclass + defaults toml (sections = GUI groups, inline
 comments = CLI help), Italian GUI `labels`/`section_titles`/`title`/`hint`,
 `add_cap(ball, cfg)` (-> object with ball, warnings, interference_mm3,
 summary), optional `make_lid(cfg)` -> `LidResult` (None = no lid; `lid_only` /
-`lid_shared` / `lid_file`), and `preview(cfg, radius, inner_radius)` ->
+`lid_shared` / `lid_file`), optional `make_housing(cfg, radius, inner_radius)`
+-> `HousingResult` (the cap body alone, `cap_body()` of the geometry module =
+what add_cap adds, no ball wall, inner base out to mid-wall, flipped like the
+ball; `litho-housing [--diameter --wall]`, `housing_file`; test
+`test_housing_alone`), and `preview(cfg, radius, inner_radius)` ->
 `CapPreview` (cut_z, base_z, top_extra, `draw` of the parts above the cut,
 Italian warnings): preview.py only uses that; optional `picture(w, h, bg)`:
 static image under the GUI model list (screw-lid: `section_picture` = the

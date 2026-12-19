@@ -64,6 +64,8 @@ options with `--help` on each command. This is the cap model `screw-lid`
 battery + 5 mm LED in a tube hanging inside, the lid presses the contact
 (tight = on), lid `output/lid_cr123a.stl` (solid, with a hook on top;
 `--lid-pattern batte` adds the relief of Batte's decorated lid).
+`litho-housing [--model KEY]` makes the light housing alone (no ball), to
+test-print the light and the lid.
 
 ## Printing tips
 

@@ -503,6 +503,88 @@ def test_lid_only(tmp_path, monkeypatch, ring_model):
     assert len(errors) == 1 and "non ha un coperchio" in errors[0][1]
 
 
+def test_housing_only(tmp_path, monkeypatch, ring_model):
+    """"Solo alloggio luce": shown only with "Avanzate" (turned off with
+    it); the other cap checkboxes ("Solo tappo" too) are read-only, and
+    "Solo tappo" makes it read-only; Generate runs only the model's housing
+    for the ball's diameter and wall (no photo needed)."""
+    tk = pytest.importorskip("tkinter")
+    from tkinter import messagebox
+
+    from litho_sphere import ui
+
+    seen, ran, errors = {}, [], []
+
+    def states(app):
+        return tuple(str(w["state"]) for w in (app.cap_check, app.flip_check,
+                                                app.lid_check, app.housing_check))
+
+    def mainloop(self, n=0):
+        app = self.app
+        app._worker = lambda jobs, drop: ran.append(([j.title for j in jobs],
+                                                     [j.output.name for j in jobs], drop))
+        seen["hidden"] = app.housing_row.winfo_manager()
+        app.advanced.set(True)
+        app.show_advanced(save=False)
+        seen["shown"] = app.housing_row.winfo_manager()
+        seen["off"] = states(app)
+        app.housing_only.set(True)
+        seen["on"] = states(app)
+        app.generate()  # no photo chosen: fine
+        app.set_cap_model("cr123a")
+        app.params["diameter"].var.set("100")
+        app.name_var.set("rosso")
+        app.generate()
+        app.set_cap_model("ring")  # can't make it
+        app.generate()
+        app.housing_only.set(False)
+        app.lid_only.set(True)
+        seen["lid"] = states(app)
+        app.lid_only.set(False)
+        app.housing_only.set(True)
+        app.advanced.set(False)
+        app.show_advanced(save=False)
+        seen["off_again"] = (app.housing_row.winfo_manager(), app.housing_only.get())
+        self.destroy()
+
+    monkeypatch.setattr(messagebox, "showerror", lambda *a: errors.append(a))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setattr(tk.Tk, "mainloop", mainloop)
+    try:
+        ui.run_gui(tmp_path)
+    except tk.TclError as e:
+        pytest.skip(f"no usable display: {e}")
+    assert seen["hidden"] == "" and seen["shown"] == "pack"
+    assert seen["off"] == ("normal", "normal", "normal", "normal")
+    assert seen["on"] == ("disabled", "disabled", "disabled", "normal")
+    assert seen["lid"] == ("disabled", "disabled", "normal", "disabled")
+    assert seen["off_again"] == ("", False)
+    assert ran == [(["Alloggio luce"], ["housing.stl"], False),
+                   (["Alloggio luce"], ["rosso_housing_cr123a.stl"], False)]
+    assert len(errors) == 1 and "alloggio luce da solo" in errors[0][1]
+
+
+def test_housing_job(tmp_path):
+    """litho-housing command: only the options that differ (ball diameter /
+    wall, cap parameters), the standard name when none does."""
+    from litho_sphere import ui
+    from litho_sphere.caps.cli import housing_main
+    from litho_sphere.caps.models import CAP_MODELS
+
+    cap = CAP_MODELS["cr123a"].defaults()
+    sphere = {"diameter": 80.0, "base_thickness": 1.6}
+    job = ui.housing_job("x", sphere, cap, tmp_path, "cr123a")
+    assert job.output == tmp_path / "housing_cr123a.stl"
+    assert job.argv[-4:] == ["-o", str(job.output), "--model", "cr123a"]
+    job = ui.housing_job("x", {**sphere, "base_thickness": 2.0},
+                         {**cap, "thread_turns": 2.5, "dome_height": 1.2}, tmp_path, "cr123a")
+    assert job.output == tmp_path / "x_housing_cr123a.stl"
+    i = job.argv.index("--model")
+    assert job.argv[i:] == ["--model", "cr123a", "--wall", "2", "--thread-turns", "2.5"]
+    assert housing_main(job.argv[job.argv.index("-o"):]) == 0  # dome_height: lid only
+    assert job.output.is_file()
+
+
 def test_start_cap_model(tmp_path, monkeypatch):
     """★ next to "Modello": the shown model becomes the one selected at the
     next startup (ui.json); it is then the reference of the model's ↺ and of
