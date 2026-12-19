@@ -2,7 +2,7 @@
 
 Left: live preview of the ball (photo + light cap, preview.py), redrawn on
 every parameter change. Right: photo (from photos/), parameters (defaults
-from defaults.toml / the cap model's toml, cap_models.py), and Generate, which runs the same
+from sphere/defaults.toml / the cap model's toml, caps/models.py), and Generate, which runs the same
 commands as the CLI (litho-sphere, litho-cap, litho-lid) one after the other
 in a subprocess, with their output in the log. Files go to output/.
 
@@ -33,9 +33,14 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from litho_sphere.cap_models import CAP_MODELS, DEFAULT_CAP_MODEL, CapModel
-from litho_sphere.config import PHOTO_KEYS, SphereConfig, load_defaults, photo_configs
+from litho_sphere.caps.models import CAP_MODELS, DEFAULT_CAP_MODEL, CapModel
 from litho_sphere.decorations import DECORATIONS_DIR
+from litho_sphere.sphere.config import (
+    PHOTO_KEYS,
+    SphereConfig,
+    load_defaults,
+    photo_configs,
+)
 
 WM_CLASS = "litho-sphere"  # Tk window class: the menu entry matches "Litho-sphere"
 VIEW_LON, VIEW_ELEV = 0.0, 0.0  # start view: front face, at the equator height (deg)
@@ -172,7 +177,7 @@ def build_jobs(photo: Path | list[Path], name: str, sphere: dict, cap: dict | No
                flip: bool, out_dir: Path, per_photo: list[dict] | None = None,
                cap_model: str = DEFAULT_CAP_MODEL) -> list[Job]:
     """The CLI commands Generate runs: ball, then (with the cap) cap and lid.
-    `cap` = the parameters of the cap model `cap_model` (cap_models). The
+    `cap` = the parameters of the cap model `cap_model` (caps/models.py). The
     lid (if the model has one) goes to out_dir/<model's lid_file, lid.stl>,
     or <name>_<lid_file> if its parameters differ from the defaults. Several
     photos: a list of paths + per_photo (their own PHOTO_KEYS values; the
@@ -186,7 +191,7 @@ def build_jobs(photo: Path | list[Path], name: str, sphere: dict, cap: dict | No
         argv = ([str(p) for p in photo] + _opts(shared, defaults)
                 + _photo_opts(per_photo, defaults))
     n_photos = 1 if per_photo is None else len(photo)
-    jobs = [Job("Palla", _py("litho_sphere.cli", "main") + argv[:n_photos]
+    jobs = [Job("Palla", _py("litho_sphere.sphere.cli", "main") + argv[:n_photos]
                 + ["-o", str(ball)] + argv[n_photos:], ball)]
     if cap is None:
         return jobs
@@ -195,7 +200,7 @@ def build_jobs(photo: Path | list[Path], name: str, sphere: dict, cap: dict | No
     model_opt = [] if cap_model == DEFAULT_CAP_MODEL else ["--model", cap_model]
     capped = out_dir / f"{name}_cap.stl"
     params = model.cap_params()
-    jobs.append(Job("Tappo", _py("litho_sphere.cap_cli", "main")
+    jobs.append(Job("Tappo", _py("litho_sphere.caps.cli", "main")
                     + [str(ball), "-o", str(capped)] + (["--flip"] if flip else []) + model_opt
                     + _opts({k: v for k, v in cap.items() if k in params}, d), capped))
     if model.make_lid is None:
@@ -203,7 +208,7 @@ def build_jobs(photo: Path | list[Path], name: str, sphere: dict, cap: dict | No
     params = model.lid_params()
     lid_opts = _opts({k: v for k, v in cap.items() if k in params}, d)
     lid = out_dir / (model.lid_file if not lid_opts else f"{name}_{model.lid_file}")
-    jobs.append(Job("Coperchio", _py("litho_sphere.cap_cli", "lid_main")
+    jobs.append(Job("Coperchio", _py("litho_sphere.caps.cli", "lid_main")
                     + ["-o", str(lid)] + model_opt + lid_opts, lid))
     return jobs
 
@@ -297,8 +302,8 @@ def run_gui(workdir: Path) -> None:
     import numpy as np
     from PIL import ImageTk
 
-    from litho_sphere.image import load_grayscale, pan_room
     from litho_sphere.preview import BACKGROUND, PreviewRenderer, icon, shrink
+    from litho_sphere.sphere.image import load_grayscale, pan_room
 
     no_photo = np.ones((2, 2), dtype=np.float32)  # placeholder ball (same object: cached)
 

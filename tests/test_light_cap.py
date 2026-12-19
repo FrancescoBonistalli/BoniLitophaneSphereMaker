@@ -3,8 +3,12 @@ import pytest
 import trimesh
 
 from litho_sphere import SphereConfig, build_sphere
+from litho_sphere.caps.screw_lid.light_cap import (
+    CapConfig,
+    add_light_cap,
+    flip_for_printing,
+)
 from litho_sphere.export import check_mesh
-from litho_sphere.light_cap import CapConfig, add_light_cap, flip_for_printing
 
 
 def gradient(h: int = 40, w: int = 160) -> np.ndarray:
@@ -61,7 +65,7 @@ def test_photo_in_cap_area_warns_and_joins(relief_side):
     (relief) wall: one solid, nothing loose, and a warning."""
     res = add_light_cap(ball(lat_max=80.0, relief_side=relief_side))
     assert any("cut away" in w for w in res.warnings)
-    from litho_sphere.light_cap import _to_manifold
+    from litho_sphere.caps.screw_lid.light_cap import _to_manifold
 
     assert len(_to_manifold(res.ball).decompose()) == 1
     g = res.geometry
@@ -84,7 +88,7 @@ def test_already_cut_ball_rejected():
 
 @pytest.mark.parametrize("opt", ["--top-opening", "--bottom-opening"])
 def test_opening_options_removed(opt):
-    from litho_sphere.cli import build_parser
+    from litho_sphere.sphere.cli import build_parser
 
     with pytest.raises(SystemExit):
         build_parser().parse_args(["x.jpg", opt, "25"])
@@ -105,8 +109,8 @@ def test_invalid_cap_config_rejected():
 def test_cap_defaults_file_is_the_source():
     from dataclasses import fields
 
-    from litho_sphere.config import load_defaults
-    from litho_sphere.light_cap import CAP_DEFAULTS_FILE, cap_help
+    from litho_sphere.caps.screw_lid.light_cap import CAP_DEFAULTS_FILE, cap_help
+    from litho_sphere.sphere.config import load_defaults
 
     d = load_defaults(CAP_DEFAULTS_FILE)
     assert set(d) == {f.name for f in fields(CapConfig)}
@@ -119,7 +123,7 @@ def test_cap_defaults_file_is_the_source():
 def test_lid_independent_of_ball():
     """make_lid (litho-lid) is the lid add_light_cap screws on, for any ball:
     same shape, only moved to the print position."""
-    from litho_sphere.light_cap import _to_manifold, make_lid
+    from litho_sphere.caps.screw_lid.light_cap import _to_manifold, make_lid
 
     lid, neck_mm3 = make_lid()
     assert neck_mm3 < 1e-3
@@ -135,7 +139,7 @@ def test_lid_independent_of_ball():
 
 
 def test_cli(tmp_path, capsys):
-    from litho_sphere.cap_cli import lid_main, main
+    from litho_sphere.caps.cli import lid_main, main
     from litho_sphere.export import export_stl
 
     src = export_stl(ball(), tmp_path / "b.stl")
@@ -154,13 +158,13 @@ def test_cap_models():
     """The current cap is the default model; its parameters are CapConfig's."""
     from dataclasses import fields
 
-    from litho_sphere.cap_models import (
+    from litho_sphere.caps.models import (
         CAP_MODELS,
         DEFAULT_CAP_MODEL,
         SCREW_LID,
         model_of,
     )
-    from litho_sphere.light_cap import LID_ONLY, LID_SHARED
+    from litho_sphere.caps.screw_lid.light_cap import LID_ONLY, LID_SHARED
 
     assert DEFAULT_CAP_MODEL == "screw-lid" and CAP_MODELS[DEFAULT_CAP_MODEL] is SCREW_LID
     assert model_of(CapConfig(cut_diameter=42)) is SCREW_LID
@@ -174,7 +178,7 @@ def test_cap_models():
 
 def test_cli_other_model(tmp_path, capsys, ring_model):
     """--model picks the generator and its own options."""
-    from litho_sphere.cap_cli import lid_main, main
+    from litho_sphere.caps.cli import lid_main, main
     from litho_sphere.export import export_stl
 
     src = export_stl(ball(), tmp_path / "b.stl")

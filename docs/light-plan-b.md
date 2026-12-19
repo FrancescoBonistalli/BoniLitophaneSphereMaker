@@ -67,12 +67,12 @@ CR2450 (+) ── switch ── resistor ── LED (+ long leg) ── LED (−
 
 ## Code changes (when we build it)
 
-- **Ball (`mesh.py`, at `TODO(light-fitting)`):** top opening plus a short collar, with bayonet lugs or slots, kept watertight and tested.
+- **Ball (`sphere/mesh.py`, at `TODO(light-fitting)`):** top opening plus a short collar, with bayonet lugs or slots, kept watertight and tested.
 - **New cap generator:**
   - a separate STL, e.g. `output/<name>_cap.stl`
   - parts: pocket, wire channel, stem, hanger loop, bayonet
   - probably needs a CSG library, e.g. `manifold3d` with trimesh booleans
-- **New parameters in `defaults.toml`, `SphereConfig` and the CLI:**
+- **New parameters in `sphere/defaults.toml`, `SphereConfig` and the CLI:**
   - holder size (diameter and thickness)
   - hole diameter
   - collar height

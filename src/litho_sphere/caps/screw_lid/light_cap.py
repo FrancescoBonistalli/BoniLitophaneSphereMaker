@@ -30,20 +30,20 @@ import manifold3d as mf
 import numpy as np
 import trimesh
 
-from litho_sphere.config import load_defaults, toml_comments
+from litho_sphere.sphere.config import load_defaults, toml_comments
 
-CAP_DEFAULTS_FILE = files("litho_sphere") / "cap_defaults.toml"
+CAP_DEFAULTS_FILE = files(__package__) / "defaults.toml"
 _D = load_defaults(CAP_DEFAULTS_FILE)
 
 
 def cap_help() -> dict[str, str]:
-    """Inline comment of each key in cap_defaults.toml (CLI help text)."""
+    """Inline comment of each key in defaults.toml (CLI help text)."""
     return toml_comments(CAP_DEFAULTS_FILE)
 
 
 @dataclass
 class CapConfig:
-    """Light cap parameters (mm). Meaning and defaults: cap_defaults.toml."""
+    """Light cap parameters (mm). Meaning and defaults: defaults.toml (next to this file)."""
 
     cut_diameter: float = _D["cut_diameter"]
     led_diameter: float = _D["led_diameter"]
@@ -91,7 +91,7 @@ class CapConfig:
 
 _missing = {f.name for f in fields(CapConfig)} ^ set(_D)
 if _missing:
-    raise RuntimeError(f"cap_defaults.toml out of sync with CapConfig: {sorted(_missing)}")
+    raise RuntimeError(f"screw_lid/defaults.toml out of sync with CapConfig: {sorted(_missing)}")
 
 # Parameters that shape only the lid (litho-lid), and those shared by lid and
 # cap (both commands need the same values or the lid won't fit).

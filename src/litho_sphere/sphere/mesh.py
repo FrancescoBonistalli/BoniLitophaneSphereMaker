@@ -17,8 +17,13 @@ from collections.abc import Callable
 import numpy as np
 import trimesh
 
-from litho_sphere.config import SphereConfig
-from litho_sphere.mapping import RingLayout, ThicknessField, relief_layout, smooth_layout
+from litho_sphere.sphere.config import SphereConfig
+from litho_sphere.sphere.mapping import (
+    RingLayout,
+    ThicknessField,
+    relief_layout,
+    smooth_layout,
+)
 
 RadiusFn = Callable[[np.ndarray, np.ndarray], np.ndarray]
 

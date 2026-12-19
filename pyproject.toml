@@ -12,9 +12,9 @@ dependencies = [
 ]
 
 [project.scripts]
-litho-sphere = "litho_sphere.cli:main"
-litho-cap = "litho_sphere.cap_cli:main"
-litho-lid = "litho_sphere.cap_cli:lid_main"
+litho-sphere = "litho_sphere.sphere.cli:main"
+litho-cap = "litho_sphere.caps.cli:main"
+litho-lid = "litho_sphere.caps.cli:lid_main"
 litho-ui = "litho_sphere.ui:main"
 
 [dependency-groups]

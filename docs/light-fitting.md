@@ -3,8 +3,8 @@
 > **Done (2026-12):** a store-bought battery LED light (CR2032, pull-cord switch
 > tab, flat 12 mm body) sits in a housing hanging from an integral threaded cap;
 > a thin screw lid holds it, its hole lets the cord out (= hanger). Commands:
-> `uv run litho-cap ball.stl` + `uv run litho-lid` (lid, once for all balls; `src/litho_sphere/light_cap.py`, parameters in
-> `cap_defaults.toml`), prototyped in FreeCAD (`cad/genera_tappo_prototipo.py`).
+> `uv run litho-cap ball.stl` + `uv run litho-lid` (lid, once for all balls; `src/litho_sphere/caps/screw_lid/light_cap.py`, parameters in
+> `defaults.toml` next to it), prototyped in FreeCAD (`cad/genera_tappo_prototipo.py`).
 > Test print 1 (top part + lid, 0.08 mm layers): good; then lid fillet 1 mm and
 > neck hole -2 mm radius. Still to print: a full ball with the cap.
 > `--top-opening` and `--bottom-opening` were removed from litho-sphere (the
@@ -36,5 +36,5 @@ a stand / holder for a tea-light or LED — and a **top hole** (outer diameter,
 - Heat: LED only (no incandescent) — PLA softens around 55–60 °C.
 - Print orientation and supports given the chosen opening.
 
-When decided, implement it in `mesh.py` at the `TODO(light-fitting)` marker
+When decided, implement it in `sphere/mesh.py` at the `TODO(light-fitting)` marker
 and add parameters to `SphereConfig`.

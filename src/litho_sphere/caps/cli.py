@@ -3,7 +3,7 @@
 `litho-cap ball.stl` -> ball_cap.stl (ball cut + cap + light housing).
 `litho-lid`          -> output/lid.stl (the lid; the same for every ball,
                         make it once).
-`--model KEY` picks the cap model (cap_models.CAP_MODELS, default the first:
+`--model KEY` picks the cap model (models.CAP_MODELS, default the first:
 the threaded cap + screw lid of light_cap.py); each model has its own options
 (`litho-cap --model KEY --help`).
 """
@@ -21,10 +21,10 @@ from pathlib import Path  # noqa: E402
 
 import trimesh  # noqa: E402
 
-from litho_sphere.cap_models import CAP_MODELS, DEFAULT_CAP_MODEL, CapModel  # noqa: E402
-from litho_sphere.cli import _Timer  # noqa: E402
+from litho_sphere.caps.models import CAP_MODELS, DEFAULT_CAP_MODEL, CapModel  # noqa: E402
+from litho_sphere.caps.screw_lid.light_cap import flip_for_printing  # noqa: E402
 from litho_sphere.export import check_mesh, export_stl  # noqa: E402
-from litho_sphere.light_cap import flip_for_printing  # noqa: E402
+from litho_sphere.sphere.cli import _Timer  # noqa: E402
 
 OUTPUT_DIR = Path("output")
 
@@ -62,6 +62,16 @@ def _config(model: CapModel, args: argparse.Namespace):
                            if hasattr(args, f.name)})
 
 
+def _shown_path(file) -> str:
+    """A defaults toml as `litho_sphere/caps/<model>/defaults.toml` (or in full
+    when it is not in the package, e.g. a test model)."""
+    path = Path(str(file))
+    try:
+        return path.relative_to(Path(__file__).resolve().parents[2]).as_posix()
+    except ValueError:
+        return str(path)
+
+
 def _model_opt(model: CapModel) -> str:
     return "" if model.key == DEFAULT_CAP_MODEL else f" --model {model.key}"
 
@@ -74,8 +84,7 @@ def build_parser(model: CapModel | None = None) -> argparse.ArgumentParser:
         description="Cut the top of a litho-sphere ball and add a cap with a housing "
                     "for a light (cap model: --model). A separate lid, if the model has "
                     "one, is the same for every ball: make it once with litho-lid. "
-                    f"Defaults of {model.key} come from src/litho_sphere/"
-                    f"{model.defaults_file.name}.",
+                    f"Defaults of {model.key} come from {_shown_path(model.defaults_file)}.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     p.add_argument("ball", type=Path, help="ball STL made by litho-sphere")

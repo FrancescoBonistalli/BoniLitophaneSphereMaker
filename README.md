@@ -31,7 +31,7 @@ Folders: `photos/` your photos (input), `output/` the balls and lid to print,
 and STLs are never committed.
 
 Main options (`uv run litho-sphere --help` for all; every default value is in
-[`src/litho_sphere/defaults.toml`](src/litho_sphere/defaults.toml)):
+[`src/litho_sphere/sphere/defaults.toml`](src/litho_sphere/sphere/defaults.toml)):
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -57,10 +57,10 @@ threaded cap with a housing for a small battery LED light:
 depend on the ball: `uv run litho-lid` makes it once, `output/lid.stl`, plate
 on the bed. If you change cut, thread or cap height for litho-cap, litho-cap
 prints the matching litho-lid command. Defaults in
-[`src/litho_sphere/cap_defaults.toml`](src/litho_sphere/cap_defaults.toml),
+[`src/litho_sphere/caps/screw_lid/defaults.toml`](src/litho_sphere/caps/screw_lid/defaults.toml),
 options with `--help` on each command. This is the cap model `screw-lid`
 (the default); `--model KEY` picks another one, with its own options
-(models: `src/litho_sphere/cap_models.py`): `--model cr123a` = a CR123A
+(models: `src/litho_sphere/caps/models.py`): `--model cr123a` = a CR123A
 battery + 5 mm LED in a tube hanging inside, the lid presses the contact
 (tight = on), lid `output/lid_cr123a.stl` (solid, with a hook on top).
 

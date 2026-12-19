@@ -24,8 +24,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from litho_sphere.config import SphereConfig
-from litho_sphere.image import prepare_image
+from litho_sphere.sphere.config import SphereConfig
+from litho_sphere.sphere.image import prepare_image
 
 MAX_HALVINGS = 6  # base_count is a multiple of 2**MAX_HALVINGS
 MIN_RING = 8  # never fewer vertices than this on a ring

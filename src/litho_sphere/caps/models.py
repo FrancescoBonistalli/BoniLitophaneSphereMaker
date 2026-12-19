@@ -5,12 +5,13 @@ it cuts the ball, adds its cap with the light's housing and, if it has one,
 makes the separate lid. It measures the ball on its mesh, so every model
 fits every ball. Each model has its own parameters: a dataclass whose
 defaults come from its own toml (sections = groups in the GUI, inline
-comments = CLI help), kept in sync like CapConfig / cap_defaults.toml.
+comments = CLI help), kept in sync like CapConfig / screw_lid/defaults.toml.
 
 `litho-cap --model KEY`, `litho-lid --model KEY` and the GUI ("Tappo luce"
 tab) use CAP_MODELS; the first one is the default.
 
-Adding a model: its geometry module (like light_cap.py) + its defaults toml
+Adding a model: a subpackage of caps/ with its geometry module (like
+screw_lid/light_cap.py) and its defaults.toml
 + a CapModel entry in CAP_MODELS below, with the Italian GUI labels, a
 `preview` function (what the GUI preview draws of it) and, optionally, a
 `picture` (static section drawing in the "Tappo luce" tab: section_picture).
@@ -30,8 +31,9 @@ import numpy as np
 import trimesh
 from PIL import Image, ImageDraw, ImageFont
 
-from litho_sphere import battery_cap, light_cap
-from litho_sphere.config import load_defaults, toml_comments
+from litho_sphere.caps.cr123a import battery_cap
+from litho_sphere.caps.screw_lid import light_cap
+from litho_sphere.sphere.config import load_defaults, toml_comments
 
 
 @dataclass

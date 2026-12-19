@@ -17,15 +17,15 @@ from dataclasses import fields  # noqa: E402
 from datetime import datetime  # noqa: E402
 from pathlib import Path  # noqa: E402
 
-from litho_sphere.config import (  # noqa: E402
+from litho_sphere.export import check_mesh, export_stl  # noqa: E402
+from litho_sphere.sphere.config import (  # noqa: E402
     PHOTO_KEYS,
     SphereConfig,
     load_defaults,
     photo_configs,
 )
-from litho_sphere.export import check_mesh, export_stl  # noqa: E402
-from litho_sphere.mapping import prepare_field  # noqa: E402
-from litho_sphere.mesh import build_mesh  # noqa: E402
+from litho_sphere.sphere.mapping import prepare_field  # noqa: E402
+from litho_sphere.sphere.mesh import build_mesh  # noqa: E402
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -33,7 +33,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="litho-sphere",
         description="Turn a photo into a lithophane Christmas ball STL. "
-                    "Defaults come from src/litho_sphere/defaults.toml.",
+                    "Defaults come from src/litho_sphere/sphere/defaults.toml.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     p.add_argument("image", type=Path, nargs="+",

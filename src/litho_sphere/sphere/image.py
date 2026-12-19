@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageOps
 
-from litho_sphere.config import SphereConfig
+from litho_sphere.sphere.config import SphereConfig
 
 
 def load_grayscale(path: str | Path) -> np.ndarray:

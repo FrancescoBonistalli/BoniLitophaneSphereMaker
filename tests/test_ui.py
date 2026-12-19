@@ -7,10 +7,10 @@ import numpy as np
 import pytest
 
 from litho_sphere import SphereConfig
-from litho_sphere.cap_models import LID_TOP
-from litho_sphere.config import load_defaults
-from litho_sphere.light_cap import CapConfig
+from litho_sphere.caps.models import LID_TOP
+from litho_sphere.caps.screw_lid.light_cap import CapConfig
 from litho_sphere.preview import BACKGROUND, PreviewRenderer, analyse, icon, render
+from litho_sphere.sphere.config import load_defaults
 from litho_sphere.ui import (
     build_jobs,
     list_photos,
@@ -114,7 +114,7 @@ def test_jobs_run(tmp_path):
 
 def test_cap_model_picture():
     """Static section of the screw-lid model: ball + cap, light, lifted lid."""
-    from litho_sphere.cap_models import LID, SCREW_LID
+    from litho_sphere.caps.models import LID, SCREW_LID
 
     img = SCREW_LID.picture(300, 180, BACKGROUND)
     a = np.asarray(img)
@@ -391,7 +391,7 @@ def test_cap_model_choice(tmp_path, monkeypatch, ring_model):
     from conftest import RingConfig
 
     from litho_sphere import ui
-    from litho_sphere.cap_models import SCREW_LID
+    from litho_sphere.caps.models import SCREW_LID
 
     seen = {}
 
@@ -892,7 +892,7 @@ def test_field_reset_arrows(tmp_path, monkeypatch, ring_model):
 def test_preview_several_photos():
     """Each photo shows in its own sector (first one facing the start view),
     and the cached renderer agrees with a fresh render."""
-    from litho_sphere.config import photo_configs
+    from litho_sphere.sphere.config import photo_configs
 
     black, white = np.zeros((40, 60), np.float32), np.ones((40, 60), np.float32)
     cfgs = photo_configs(SphereConfig(lon_center=20), [{}, {"lat_max": 10}])

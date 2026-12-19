@@ -16,7 +16,7 @@ from dataclasses import dataclass, fields, replace
 from importlib.resources import files
 from typing import Any, Literal
 
-DEFAULTS_FILE = files("litho_sphere") / "defaults.toml"
+DEFAULTS_FILE = files(__package__) / "defaults.toml"
 
 
 def load_defaults(source=DEFAULTS_FILE) -> dict[str, Any]:

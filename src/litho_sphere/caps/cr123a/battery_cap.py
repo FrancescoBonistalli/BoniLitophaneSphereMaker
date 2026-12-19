@@ -40,8 +40,7 @@ import manifold3d as mf
 import numpy as np
 import trimesh
 
-from litho_sphere.config import load_defaults
-from litho_sphere.light_cap import (
+from litho_sphere.caps.screw_lid.light_cap import (
     _SEGMENTS,
     _helical,
     _ridge,
@@ -52,8 +51,9 @@ from litho_sphere.light_cap import (
     join_wall,
     measure_ball,
 )
+from litho_sphere.sphere.config import load_defaults
 
-DEFAULTS_FILE = files("litho_sphere") / "battery_cap_defaults.toml"
+DEFAULTS_FILE = files(__package__) / "defaults.toml"
 _D = load_defaults(DEFAULTS_FILE)
 
 # Fixed details of Batte's design (not parameters).
@@ -70,7 +70,7 @@ _ROUND = 192  # segments of the round parts of the tube and lid
 
 @dataclass
 class BatteryCapConfig:
-    """Battery cap parameters (mm). Meaning and defaults: battery_cap_defaults.toml."""
+    """Battery cap parameters (mm). Meaning and defaults: defaults.toml (next to this file)."""
 
     cut_diameter: float = _D["cut_diameter"]
     battery_diameter: float = _D["battery_diameter"]
@@ -166,7 +166,7 @@ class BatteryCapConfig:
 
 _missing = {f.name for f in fields(BatteryCapConfig)} ^ set(_D)
 if _missing:
-    raise RuntimeError(f"battery_cap_defaults.toml out of sync: {sorted(_missing)}")
+    raise RuntimeError(f"cr123a/defaults.toml out of sync: {sorted(_missing)}")
 
 # Parameters that shape only the lid (litho-lid), and those shared by lid and cap.
 LID_ONLY = ("lid_head", "dome_diameter", "dome_height", "hook_rod_diameter", "hook_width",

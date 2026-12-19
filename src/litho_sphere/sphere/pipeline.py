@@ -8,9 +8,9 @@ from pathlib import Path
 import numpy as np
 import trimesh
 
-from litho_sphere.config import SphereConfig
-from litho_sphere.mapping import prepare_field
-from litho_sphere.mesh import build_mesh
+from litho_sphere.sphere.config import SphereConfig
+from litho_sphere.sphere.mapping import prepare_field
+from litho_sphere.sphere.mesh import build_mesh
 
 
 def build_sphere_with_config(

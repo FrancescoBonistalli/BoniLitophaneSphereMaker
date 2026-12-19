@@ -5,15 +5,15 @@ import pytest
 import trimesh
 
 from litho_sphere import SphereConfig, build_sphere
-from litho_sphere.battery_cap import (
+from litho_sphere.caps.cr123a.battery_cap import (
     BED_CHAMFER,
     BatteryCapConfig,
     BatteryGeometry,
     add_battery_cap,
     make_lid,
 )
+from litho_sphere.caps.screw_lid.light_cap import _to_manifold, flip_for_printing
 from litho_sphere.export import check_mesh
-from litho_sphere.light_cap import _to_manifold, flip_for_printing
 
 
 def gradient(h: int = 40, w: int = 160) -> np.ndarray:
@@ -57,7 +57,7 @@ def test_light_placed_like_batte():
     assert g.strip_gap == pytest.approx(0.6)
     # The outside is the screw-lid model's: same cut and thread, but a
     # taller disc (thread_turns 3: the lid is loosened to switch off).
-    from litho_sphere.light_cap import CapConfig, CapGeometry
+    from litho_sphere.caps.screw_lid.light_cap import CapConfig, CapGeometry
 
     s = CapGeometry.compute(CapConfig(), 40.0, 38.4)
     assert (g.cut_z, g.cap_thread_root) == pytest.approx((s.cut_z, s.cap_thread_root))
@@ -144,8 +144,8 @@ def test_thread_turns(turns):
     loosened, holds until it has risen ~0.65 mm less than the disc."""
     import manifold3d as mf
 
-    from litho_sphere.battery_cap import _lid
-    from litho_sphere.light_cap import _helical, _ridge, _to_trimesh
+    from litho_sphere.caps.cr123a.battery_cap import _lid
+    from litho_sphere.caps.screw_lid.light_cap import _helical, _ridge, _to_trimesh
 
     cfg = BatteryCapConfig(thread_turns=turns)
     p = cfg.thread_pitch
@@ -183,8 +183,8 @@ def test_invalid_config_rejected():
 def test_defaults_file_is_the_source():
     from dataclasses import fields
 
-    from litho_sphere.battery_cap import DEFAULTS_FILE
-    from litho_sphere.config import load_defaults, toml_comments
+    from litho_sphere.caps.cr123a.battery_cap import DEFAULTS_FILE
+    from litho_sphere.sphere.config import load_defaults, toml_comments
 
     d = load_defaults(DEFAULTS_FILE)
     assert set(d) == {f.name for f in fields(BatteryCapConfig)}
@@ -195,7 +195,7 @@ def test_defaults_file_is_the_source():
 
 
 def test_cli(tmp_path, capsys):
-    from litho_sphere.cap_cli import lid_main, main
+    from litho_sphere.caps.cli import lid_main, main
     from litho_sphere.export import export_stl
 
     src = export_stl(ball(), tmp_path / "b.stl")
@@ -216,7 +216,7 @@ def test_cli(tmp_path, capsys):
 
 
 def test_model_registered_and_previewed():
-    from litho_sphere.cap_models import CAP_MODELS, CR123A, model_of
+    from litho_sphere.caps.models import CAP_MODELS, CR123A, model_of
     from litho_sphere.preview import render
 
     assert CAP_MODELS["cr123a"] is CR123A and model_of(BatteryCapConfig()) is CR123A
@@ -226,7 +226,7 @@ def test_model_registered_and_previewed():
     assert info.cut_lat == pytest.approx(60.0)
     assert info.warnings == []
     pic = np.asarray(CR123A.picture(300, 220, (43, 45, 52)))
-    from litho_sphere.cap_models import BATTERY, LED
+    from litho_sphere.caps.models import BATTERY, LED
 
     for colour in (BATTERY, LED, (226, 186, 120)):
         assert np.all(pic == colour, axis=-1).sum() > 30, colour

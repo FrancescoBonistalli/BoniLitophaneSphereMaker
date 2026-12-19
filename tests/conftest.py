@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from litho_sphere import cap_models
+from litho_sphere.caps import models as cap_models
 
 
 @dataclass

@@ -8,7 +8,7 @@ there (white = thin = bright), using the very same mapping as the mesh
 (`mapping.prepare_field`), so faces, crop, zoom, orientation and several
 photos match the STL.
 Above the cut the ball is gone and the cap model draws its parts there
-(cap_models.CapPreview: the screw lid, …); the band the cap's inner base
+(caps.models.CapPreview: the screw lid, …); the band the cap's inner base
 covers is tinted.
 """
 
@@ -21,9 +21,9 @@ from dataclasses import dataclass, field
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-from litho_sphere.cap_models import CapPreview, model_of
-from litho_sphere.config import SphereConfig
-from litho_sphere.mapping import prepare_field, relief_layout, smooth_layout
+from litho_sphere.caps.models import CapPreview, model_of
+from litho_sphere.sphere.config import SphereConfig
+from litho_sphere.sphere.mapping import prepare_field, relief_layout, smooth_layout
 
 PREVIEW_MAX_PX = 700  # the photo is shrunk to this for the preview (speed)
 
@@ -63,7 +63,7 @@ def estimate_triangles(cfg: SphereConfig) -> int:
 
 def analyse(cfg: SphereConfig, eff: SphereConfig, cap=None) -> PreviewInfo:
     """Cut latitudes, triangle estimate and warnings (same rules as litho-cap).
-    `cap`: the parameters of a cap model (cap_models), None = no cap. The
+    `cap`: the parameters of a cap model (caps/models.py), None = no cap. The
     plain wall is taken as base_thickness, like litho-cap would measure it."""
     info = PreviewInfo(eff, triangles=estimate_triangles(eff))
     if cap is None:
@@ -317,7 +317,7 @@ def render(
     `brightness` is the raw photo (rows, cols, [0, 1]); zoom, fit and tone
     are applied here like in the real pipeline. Several photos: a list of
     arrays + the list of their configs (config.photo_configs). `cap`: the
-    parameters of a cap model (cap_models; e.g. light_cap.CapConfig), None =
+    parameters of a cap model (caps/models.py; e.g. light_cap.CapConfig), None =
     no cap. Raises ValueError for an invalid config (as SphereConfig / the
     cap model would). For many frames
     (the GUI) keep a PreviewRenderer: it reuses the work between them.

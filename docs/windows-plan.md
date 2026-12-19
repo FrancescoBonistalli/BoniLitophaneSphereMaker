@@ -34,7 +34,7 @@ A `LithoSphere-Setup.exe` to download and double click:
    `sys.executable -c "from ... import main"`; in a frozen exe
    `sys.executable` is `litho-ui.exe` and `-c` doesn't exist. Make the exe
    dispatch hidden subcommands, e.g. `litho-ui.exe --run sphere|cap|lid ARGS`
-   -> `cli.main` / `cap_cli.main` / `cap_cli.lid_main`, and have `_py()` use
+   -> `sphere.cli.main` / `caps.cli.main` / `caps.cli.lid_main`, and have `_py()` use
    that when `sys.frozen`. Keep subprocesses (cancel = terminate, memory
    freed after each step, ~2.6 GB peak for the cap).
 2. **Folders.** The install folder is not writable: work folder =
@@ -45,7 +45,7 @@ A `LithoSphere-Setup.exe` to download and double click:
 4. **DPI awareness** before creating the Tk window, else blurry on HiDPI:
    `ctypes.windll.shcore.SetProcessDpiAwareness(1)` (try/except on older
    Windows); check preview size / fonts after it.
-5. **Data files**: bundle `defaults.toml` and `cap_defaults.toml`
+5. **Data files**: bundle `sphere/defaults.toml` and every `caps/<model>/defaults.toml`
    (`--collect-data litho_sphere`), they are read from the package folder.
 6. **Icon**: `.ico` from `preview.icon()` (multi-size) for the exe and the
    shortcut.

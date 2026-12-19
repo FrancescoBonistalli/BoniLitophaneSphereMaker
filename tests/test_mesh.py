@@ -35,7 +35,7 @@ def test_thickness_range_respected():
 @pytest.mark.parametrize("relief_side", ["outer", "inner"])
 def test_relief_goes_both_ways_from_base(relief_side):
     """Plain ball = base wall at `diameter`; white is thinner, black thicker."""
-    from litho_sphere.mapping import ThicknessField
+    from litho_sphere.sphere.mapping import ThicknessField
 
     img = np.zeros((40, 160), dtype=np.float32)
     img[:, 80:] = 1.0  # left black, right white
@@ -59,7 +59,7 @@ def test_relief_goes_both_ways_from_base(relief_side):
 def _print_profile(cfg: SphereConfig, img: np.ndarray):
     """Outer surface along a meridian from lat 60 down to the equator, in the
     print orientation (upside down): angle of each step above horizontal."""
-    from litho_sphere.mapping import ThicknessField
+    from litho_sphere.sphere.mapping import ThicknessField
 
     lat = np.linspace(60, 0, 6001)
     t = ThicknessField(img, cfg)(np.radians(90 - lat), np.zeros_like(lat))
@@ -81,7 +81,7 @@ def test_top_edge_ramp_prints_upside_down(lat_max, angle, monkeypatch):
     assert t[np.argmin(abs(lat - lat_max))] == pytest.approx(cfg.base_thickness, abs=0.01)
     assert t[np.argmin(abs(lat - (lat_max - 10)))] == pytest.approx(cfg.max_thickness)
     # Without the ramp the relief steps out radially: downwards when printing.
-    from litho_sphere import mapping
+    from litho_sphere.sphere import mapping
 
     monkeypatch.setattr(mapping, "top_edge_slope", lambda cfg: None)
     assert _print_profile(cfg, black)[1][near].min() < -lat_max + 1
@@ -90,7 +90,7 @@ def test_top_edge_ramp_prints_upside_down(lat_max, angle, monkeypatch):
 def test_top_edge_ramp_only_where_needed():
     """White (carved) areas, the inner relief and a top edge in the lower
     half need no ramp: the photo is untouched there."""
-    from litho_sphere.mapping import ThicknessField, top_edge_slope
+    from litho_sphere.sphere.mapping import ThicknessField, top_edge_slope
 
     white = np.ones((40, 80), dtype=np.float32)
     edge = np.radians([90 - 44.9])
@@ -114,7 +114,7 @@ def test_invalid_config_rejected():
 def test_image_not_mirrored_from_outside():
     """Left half black, right half white: seen from outside at lon_center (+x,
     looking towards -x with z up) the viewer's right is +y and must be thin."""
-    from litho_sphere.mapping import ThicknessField
+    from litho_sphere.sphere.mapping import ThicknessField
 
     img = np.zeros((40, 160), dtype=np.float32)
     img[:, 80:] = 1.0
@@ -155,7 +155,7 @@ def test_no_slivers_at_poles():
 @pytest.mark.parametrize("faces", [1, 2, 3])
 def test_full_wrap_seam_blends(faces):
     """When the photo fills its face, left and right edges meet without a jump."""
-    from litho_sphere.mapping import ThicknessField
+    from litho_sphere.sphere.mapping import ThicknessField
 
     img = np.full((20, 100), 0.5, dtype=np.float32)
     img[:, 0] = 0.0
@@ -171,7 +171,7 @@ def test_full_wrap_seam_blends(faces):
 def test_transparent_png_is_white(tmp_path):
     from PIL import Image
 
-    from litho_sphere.image import load_grayscale
+    from litho_sphere.sphere.image import load_grayscale
 
     p = tmp_path / "a.png"
     Image.new("RGBA", (4, 4), (0, 0, 0, 0)).save(p)
@@ -181,7 +181,7 @@ def test_transparent_png_is_white(tmp_path):
 @pytest.mark.parametrize("faces", [2, 3])
 def test_photo_repeated_on_every_face(faces):
     """Each face carries an identical copy, readable from outside."""
-    from litho_sphere.mapping import ThicknessField
+    from litho_sphere.sphere.mapping import ThicknessField
 
     rng = np.random.default_rng(0)
     img = rng.random((30, 60), dtype=np.float32)
@@ -210,7 +210,7 @@ def test_lon_span_limited_by_faces():
     ],
 )
 def test_fit_contain(shape, lon_span, lat):
-    from litho_sphere.image import prepare_image
+    from litho_sphere.sphere.image import prepare_image
 
     img = np.random.default_rng(0).random(shape, dtype=np.float32)
     cfg = SphereConfig(fit="contain")
@@ -222,7 +222,7 @@ def test_fit_contain(shape, lon_span, lat):
 
 
 def test_fit_contain_builds_printable_mesh():
-    from litho_sphere.pipeline import build_sphere_with_config
+    from litho_sphere.sphere.pipeline import build_sphere_with_config
 
     img = np.random.default_rng(0).random((80, 60), dtype=np.float32)
     cfg = SphereConfig(diameter=60, resolution=1.5, fit="contain")
@@ -237,8 +237,8 @@ def test_detail_kept_and_no_moire():
     moire (regression: double resampling used to lose ~25% at 1.2 mm)."""
     import math
 
-    from litho_sphere.image import prepare_image
-    from litho_sphere.mapping import ThicknessField, base_count
+    from litho_sphere.sphere.image import prepare_image
+    from litho_sphere.sphere.mapping import ThicknessField, base_count
 
     cfg = SphereConfig(resolution=0.3)
     n = base_count(cfg)
@@ -261,7 +261,7 @@ def test_defaults_file_is_the_source():
     """Every SphereConfig default comes from defaults.toml."""
     from dataclasses import fields
 
-    from litho_sphere.config import load_defaults
+    from litho_sphere.sphere.config import load_defaults
 
     d = load_defaults()
     cfg = SphereConfig()
@@ -298,7 +298,7 @@ def test_fast_check_agrees_with_trimesh():
 
 
 def test_zoom_trims_borders_keeps_shape():
-    from litho_sphere.image import apply_zoom, prepare_image
+    from litho_sphere.sphere.image import apply_zoom, prepare_image
 
     img = np.zeros((300, 400), dtype=np.float32)
     img[100:200, 133:267] = 1.0  # white centre, black border
@@ -318,8 +318,8 @@ def test_shadows_change_only_the_dark():
     """shadows: > 0 black gets lighter, < 0 the dark tones get darker; tones
     lighter than the limit don't change, their order is kept; > 0 limits the darkest wall also after the other tone
     settings. Off by default; per-photo setting."""
-    from litho_sphere.config import PHOTO_KEYS
-    from litho_sphere.image import adjust_tone
+    from litho_sphere.sphere.config import PHOTO_KEYS
+    from litho_sphere.sphere.image import adjust_tone
 
     b = np.linspace(0, 1, 1001, dtype=np.float32)[None, :]
     assert np.allclose(adjust_tone(b, SphereConfig()), b, atol=1e-6)
@@ -343,8 +343,13 @@ def test_shadows_change_only_the_dark():
 
 
 def test_pan_moves_kept_window():
-    from litho_sphere.image import (apply_zoom, crop_window, fit_to_region, pan_room,
-                                    prepare_image)
+    from litho_sphere.sphere.image import (
+        apply_zoom,
+        crop_window,
+        fit_to_region,
+        pan_room,
+        prepare_image,
+    )
 
     img = np.tile(np.linspace(0, 1, 400, dtype=np.float32), (300, 1))  # dark left
     # Centred by default: same as the old zoom + centre crop.
@@ -386,8 +391,8 @@ def test_several_photos_one_sector_each():
     """Different photos around the ball: photo i fills sector i only, with its
     own settings; the mesh is printable and the top-edge ramp follows each
     photo's own top edge."""
-    from litho_sphere.config import photo_configs
-    from litho_sphere.mapping import MultiField, prepare_field
+    from litho_sphere.sphere.config import photo_configs
+    from litho_sphere.sphere.mapping import MultiField, prepare_field
 
     black, white = np.zeros((30, 60), np.float32), np.ones((30, 60), np.float32)
     cfg = SphereConfig(diameter=60, resolution=1.0, lon_center=30)
@@ -417,7 +422,7 @@ def test_several_photos_one_sector_each():
 
 
 def test_several_photos_rejected():
-    from litho_sphere.config import photo_configs
+    from litho_sphere.sphere.config import photo_configs
 
     with pytest.raises(ValueError, match="at least 2"):
         photo_configs(SphereConfig(), [{}])
@@ -430,7 +435,7 @@ def test_several_photos_rejected():
 def test_cli_several_photos(tmp_path, capsys):
     from PIL import Image
 
-    from litho_sphere.cli import main
+    from litho_sphere.sphere.cli import main
 
     a, b = tmp_path / "a.png", tmp_path / "b.png"
     Image.fromarray(np.zeros((40, 60), np.uint8)).save(a)

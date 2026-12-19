@@ -10,6 +10,22 @@ light = thin), so the photo appears when the ball is lit from inside.
 Target result: similar to https://lithophanemaker.com/Lithophane%20Sphere.html.
 Output format: binary **STL**.
 
+## Source layout (`src/litho_sphere/`)
+
+- `sphere/`: the ball — `config.py` + `defaults.toml` (SphereConfig; also the
+  toml helpers `load_defaults`/`toml_comments` the caps use), `image.py`,
+  `mapping.py`, `mesh.py`, `pipeline.py`, `cli.py` (litho-sphere).
+- `caps/`: `models.py` (CAP_MODELS, CapModel, GUI labels, previews),
+  `cli.py` (litho-cap, litho-lid) and one subpackage per cap model, named
+  after its key, with its geometry module and its own `defaults.toml`:
+  `screw_lid/light_cap.py` (also the helpers other models share),
+  `cr123a/battery_cap.py`. Loaders use `files(__package__) / "defaults.toml"`.
+- Top level: shared `export.py` (STL I/O, mesh checks) and the app —
+  `ui.py`, `preview.py`, `desktop.py`, `decorations.py`; `__init__` re-exports
+  SphereConfig and build_sphere.
+- Files were moved with `git mv` (Dec 2026): `git log --follow <file>` shows
+  the history from before.
+
 ## Conventions and geometry
 
 - Units: **mm** for lengths, **degrees** in config/CLI (radians internally).
@@ -75,15 +91,15 @@ Output format: binary **STL**.
 ## Rules
 
 - Every generated mesh **must be watertight, winding-consistent, positive volume**.
-  Any change to `mesh.py` or `mapping.py` must keep `uv run pytest` green; add a
-  test case for new geometry (e.g. new pole or cap geometry; light_cap.py has its own tests).
+  Any change to `sphere/mesh.py` or `sphere/mapping.py` must keep `uv run pytest` green; add a
+  test case for new geometry (e.g. new pole or cap geometry; the caps have their own tests).
 - Keep heavy work vectorised in NumPy — no per-vertex Python loops (loops
   over rings are fine). Default 80 mm ball (0.1 mm) ≈ 3.6M triangles, ~180 MB, ~4 s, ~1.2 GB RAM.
   Mesh check uses `export.closed_and_consistent` + `signed_volume` (trimesh's
   is_watertight / volume are 5-20x slower at this size).
-- New parameters: default value in `defaults.toml` (with a comment), field in
+- New parameters: default value in `sphere/defaults.toml` (with a comment), field in
   `SphereConfig` as `= _D["name"]` (with docstring + validation), option in
-  `cli.py`. Import fails if the toml and the dataclass get out of sync.
+  `sphere/cli.py`. Import fails if the toml and the dataclass get out of sync.
 - Don't commit photos, STLs or presets.
 - Folders: `photos/` = input photos, `output/` = production (balls, caps,
   lid), `output/test/` = test/prototype outputs, `presets/` = GUI named
@@ -154,7 +170,7 @@ the window never changes height; the wheel never changes values: Tk's
 wheel bindings of TSpinbox/TCombobox/TNotebook/… are removed in `_build`
 (`WHEEL_EVENTS`), so it scrolls the page (`ScrollFrame`, bind_all) —
 `test_wheel_does_not_change_values`; `Spec.hint` is the text; `Spec` lists in
-ui.py; cap ones from `cap_defaults.toml` sections), Generate = `build_jobs`:
+ui.py; cap ones from the model's `defaults.toml` sections), Generate = `build_jobs`:
 the CLI commands (litho-sphere, litho-cap, litho-lid) in subprocesses, only
 non-default options, output streamed to the log; the plain ball is deleted
 unless "Tieni anche la palla senza tappo". Named settings ("Impostazioni"):
@@ -212,7 +228,7 @@ has tkinter else uv-managed) + `litho-ui --install-desktop --workdir <repo>`
 `preview.icon`), `StartupWMClass=Litho-sphere` (Tk className). Uninstall:
 `./install.sh --uninstall`. Tests: `tests/test_ui.py`.
 
-## Light cap models (`cap_models.py`)
+## Light cap models (`caps/models.py`)
 
 The cap + light housing (+ lid) is a choice of models: `CAP_MODELS` (key ->
 `CapModel`), the first = default (`screw-lid`, the one below). A model has its
@@ -234,12 +250,13 @@ field, `_cap_readouts`, updated on every change — `test_cap_readout`)
 fits any ball. `litho-cap/litho-lid --model KEY` (options parsed in two
 passes: the model's own), GUI list in the "Tappo luce" tab, presets
 `[cap] model`. `_check` at import: labels, toml and dataclass in sync.
-Adding a model: geometry module (like light_cap.py) + toml + a CapModel entry
+Adding a model: a `caps/<key>/` subpackage with its geometry module (like
+`screw_lid/light_cap.py`) + `defaults.toml`, a CapModel entry
 + tests (watertight cap, CLI). Tests: `test_cap_models`,
 `test_cli_other_model`, `test_jobs_and_preview_other_model`.
 Models: `screw-lid` and `cr123a` (sections below).
 
-## CR123A battery cap (`--model cr123a`, `battery_cap.py`)
+## CR123A battery cap (`--model cr123a`, `caps/cr123a/battery_cap.py`)
 
 Batte's light (a friend's design; his notes, code and STLs were given in
 `tappo con luce Batte/`, not part of the package): CR123A battery + down in a
@@ -266,7 +283,7 @@ those overlap on the same sphere surfaces and left slivers whose vertices
 merge in float32 (non-watertight lid). Lid file
 `lid_cr123a.stl`. Tests: `tests/test_battery_cap.py`.
 
-## Light cap (`litho-cap`, `light_cap.py`)
+## Light cap (`litho-cap`, `caps/screw_lid/light_cap.py`)
 
 Model `screw-lid` (default). `uv run litho-cap ball.stl [--flip]` -> `ball_cap.stl`; `uv run litho-lid`
 -> `output/lid.stl` (plate down). The lid doesn't depend on the ball (`_lid(cfg,
@@ -291,10 +308,10 @@ must be closed (apex vertices on the axis above the cut; a _cap.stl or an old
 STL with a top hole -> error).
 Full 0.1 mm ball: ~20 s (half is loading the STL), ~2.6 GB RAM.
 
-Parameters: `CapConfig` + `cap_defaults.toml` (kept in sync like SphereConfig;
+Parameters: `CapConfig` + `caps/screw_lid/defaults.toml` (kept in sync like SphereConfig;
 the toml inline comment of each key is the CLI help, options are generated from
 the dataclass fields); GUI labels and the preview drawing (`_draw_screw_lid`)
-are in its `SCREW_LID` entry of cap_models.py. Tests: `tests/test_light_cap.py` (watertight, zero
+are in its `SCREW_LID` entry of caps/models.py. Tests: `tests/test_light_cap.py` (watertight, zero
 interference, thread hand/phase, rejected inputs, CLI).
 
 ## Light cap prototype (`cad/`)

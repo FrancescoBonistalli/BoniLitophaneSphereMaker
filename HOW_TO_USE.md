@@ -60,7 +60,7 @@ litho-lid command with the same values. The ball from litho-sphere is always clo
 cut away and from 55° it is backed by the cap's inner base (default
 `--lat-max 45` stays clear). Options (cut size, light measurements, clearances, thread):
 `uv run litho-cap --help`, `uv run litho-lid --help`; defaults in
-[`src/litho_sphere/cap_defaults.toml`](src/litho_sphere/cap_defaults.toml).
+[`src/litho_sphere/caps/screw_lid/defaults.toml`](src/litho_sphere/caps/screw_lid/defaults.toml).
 This is the cap model `screw-lid`, the default; `--model KEY` on both
 commands picks another one (the list is in `--help`), each with its own
 options: `uv run litho-cap --model KEY --help`.
@@ -90,7 +90,7 @@ after about 0.3 turns less than that (2.7 with 3). Print the ball upside down li
 only inside the battery tube); the lid upright like Batte's (skirt on the
 bed, hook up), with support only inside the skirt, under the ceiling and
 the dome. Defaults in
-[`src/litho_sphere/battery_cap_defaults.toml`](src/litho_sphere/battery_cap_defaults.toml).
+[`src/litho_sphere/caps/cr123a/defaults.toml`](src/litho_sphere/caps/cr123a/defaults.toml).
 
 The photo's top edge (cap side) doesn't end with a step: dark relief there
 rises as a ramp, at `--top-edge-angle` (default 30°) above horizontal when
@@ -120,7 +120,7 @@ Not yet verified on a full ball: so far only the top part + lid were printed.
 | `--resolution` | 0.1 | detail (mm); 0.1 ≈ 180 MB / 4 s, 0.2 ≈ 46 MB / 1.5 s |
 
 All options: `uv run litho-sphere --help`
-All default values in one file: [`src/litho_sphere/defaults.toml`](src/litho_sphere/defaults.toml)
+All default values in one file: [`src/litho_sphere/sphere/defaults.toml`](src/litho_sphere/sphere/defaults.toml)
 
 ## Two faces
 
