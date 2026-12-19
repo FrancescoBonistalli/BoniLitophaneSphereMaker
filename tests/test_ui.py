@@ -237,6 +237,9 @@ def test_window_opens(tmp_path, monkeypatch):
         seen["pan"] = (app.params["pan_x"].get(), app.params["pan_y"].get())
         app.center_photo()
         seen["pan"] += (app.params["pan_x"].get(),)
+        # spinbox arrows: 1 % per click (the big arrow buttons: PAN_STEP)
+        seen["pan_inc"] = [float(app.params[k].widgets[0].cget("increment"))
+                           for k in ("pan_x", "pan_y")]
         app.params["diameter"].reset()
         before = tkfont.nametofont("TkDefaultFont").cget("size")
         app.set_ui_scale(1.25)
@@ -265,6 +268,7 @@ def test_window_opens(tmp_path, monkeypatch):
     assert w == round(full * 0.75) and label == "75%"
     assert ui.load_ui_scale() == 1.0  # last choice saved
     assert seen["pan"] == (ui.PAN_STEP, -ui.PAN_STEP, 0.0)
+    assert seen["pan_inc"] == [1.0, 1.0]
     assert (seen["flip_off"], seen["flip_on"]) == ("disabled", "normal")
     assert seen["hidden"] and seen["note"] and seen["shown"]
     assert seen["preset"] == ("70", "42", True, ["prova"])

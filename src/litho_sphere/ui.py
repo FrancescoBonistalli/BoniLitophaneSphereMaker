@@ -93,9 +93,9 @@ SPHERE_SECTIONS: list[tuple[str, list[Spec]]] = [
              "bordi, stessa dimensione sulla palla.", rng=(1, 4, 0.05), slider=True),
         Spec("pan_x", "Sposta ← → (%)", "Sposta la foto nel suo riquadro quando zoom o "
              "ritaglio ne tagliano una parte: % del margine, + = a destra, 0 = centrata. "
-             "Senza margine orizzontale non fa niente.", rng=(-100, 100, 5), slider=True),
+             "Senza margine orizzontale non fa niente.", rng=(-100, 100, 1), slider=True),
         Spec("pan_y", "Sposta ↓ ↑ (%)", "Come sopra, in verticale: + = in alto.",
-             rng=(-100, 100, 5), slider=True),
+             rng=(-100, 100, 1), slider=True),
     ]),
     ("Palla", [
         Spec("diameter", "Diametro (mm)", "Diametro esterno della palla liscia.",
