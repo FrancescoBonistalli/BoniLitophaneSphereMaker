@@ -206,9 +206,13 @@ titles, `cap_model()` / `set_cap_model(key)`), then the selected model's
 parameters: one frame + Param store per model (`cap_frames`, `cap_stores`),
 `cap_params` = the selected one's (`_show_cap_model`), the others keep their
 values; presets: [cap] `model = KEY` + that model's parameters (no model =
-default, an unknown one = ignored, listed); a non-default model counts as
-"⚙ avanzate modificate" — `test_cap_model_choice` (with the `ring_model`
-fixture of `tests/conftest.py`: a fake lidless second model).
+default, an unknown one = ignored, listed); a model other than the startup
+one counts as "⚙ avanzate modificate" — `test_cap_model_choice` (with the
+`ring_model` fixture of `tests/conftest.py`: a fake lidless second model).
+Startup model: "☆"/"★" next to the list (`set_start_model`, `start_model`,
+ui.json `cap_model`, `load_start_model`: unknown = default); it replaces the
+default as the reference of "Modello"'s ↺ (no preset loaded) and of
+"⚙ avanzate modificate" — `test_start_cap_model`.
 "Tappo luce" (`_cap_options`) and "Genera" are `_panel`s: "–" reduces one to
 its title row, "□" expands it; they always stay stacked in that order
 under the tabs (`_layout_panels`), so at the bottom; `collapsed` is

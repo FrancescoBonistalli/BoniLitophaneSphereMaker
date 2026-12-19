@@ -503,6 +503,56 @@ def test_lid_only(tmp_path, monkeypatch, ring_model):
     assert len(errors) == 1 and "non ha un coperchio" in errors[0][1]
 
 
+def test_start_cap_model(tmp_path, monkeypatch):
+    """★ next to "Modello": the shown model becomes the one selected at the
+    next startup (ui.json); it is then the reference of the model's ↺ and of
+    "⚙ avanzate modificate"; an unknown saved model = the default."""
+    tk = pytest.importorskip("tkinter")
+
+    from litho_sphere import ui
+
+    runs = []
+
+    def mainloop(self, n=0):
+        app, seen = self.app, {}
+        seen["start"] = (app.cap_model().key, app.star["text"], app.adv_note.get(),
+                         app._model_reset_text())
+        if len(runs) == 0:
+            app.set_cap_model("cr123a")
+            seen["other"] = (app.star["text"], app.adv_note.get())
+            app.set_start_model()
+            seen["chosen"] = (app.star["text"], app.adv_note.get(), app._model_reset_text())
+        elif len(runs) == 1:
+            app.set_cap_model("screw-lid")
+            seen["back"] = (app.star["text"], app.adv_note.get(), app._model_reset_text())
+            app.reset_cap_model()
+            seen["reset"] = app.cap_model().key
+        runs.append(seen)
+        self.destroy()
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setattr(tk.Tk, "mainloop", mainloop)
+    try:
+        ui.run_gui(tmp_path)
+    except tk.TclError as e:
+        pytest.skip(f"no usable display: {e}")
+    first = runs[0]
+    assert first["start"] == ("screw-lid", "★", "", "")
+    assert first["other"] == ("☆", "⚙ avanzate modificate")
+    assert first["chosen"] == ("★", "", "")
+    assert ui.load_ui_setting("cap_model", None) == "cr123a"
+    ui.run_gui(tmp_path)
+    second = runs[1]
+    assert second["start"] == ("cr123a", "★", "", "")
+    star, note, reset = second["back"]
+    assert star == "☆" and note == "⚙ avanzate modificate"
+    assert "Pila CR123A" in reset and "quello di apertura" in reset
+    assert second["reset"] == "cr123a"
+    ui.save_ui_setting("cap_model", "sparito")
+    ui.run_gui(tmp_path)
+    assert runs[2]["start"][0] == "screw-lid"
+
+
 def test_cap_readout(tmp_path, monkeypatch):
     """CR123A "Giri filetto": 2..4 by 1/4 turn, with the lid's outside height
     (no hook) shown read-only next to it, following the parameters."""

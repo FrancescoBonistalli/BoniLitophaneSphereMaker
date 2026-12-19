@@ -1153,14 +1153,24 @@ def run_gui(workdir: Path) -> None:
             row = ttk.Frame(parent)
             row.pack(fill="x", padx=6, pady=(6, 2))
             ttk.Label(row, text="Modello").pack(side="left")
-            self.cap_model_var = tk.StringVar(value=CAP_MODELS[DEFAULT_CAP_MODEL].title)
+            self.start_model = load_start_model()
+            self.cap_model_var = tk.StringVar(value=CAP_MODELS[self.start_model].title)
             ttk.Combobox(row, textvariable=self.cap_model_var, state="readonly",
                          values=[m.title for m in CAP_MODELS.values()]).pack(
                 side="left", fill="x", expand=True, padx=4)
             self._info(row, lambda: (
                 f"{self.cap_model().title}: {self.cap_model().hint}\n\nOgni modello di "
                 "tappo con alloggio luce va bene per qualsiasi palla e ha le sue misure, "
-                "qui sotto.")).pack(side="right")
+                "qui sotto.\n\n★ = il modello già scelto quando apri il programma; clic "
+                "sulla ☆ per aprire sempre con quello mostrato.")).pack(side="right")
+            self.star = ttk.Label(row, width=2, anchor="center", foreground="#c79100",
+                                  cursor="hand2")
+            self.star.bind("<Button-1>", lambda e: self.set_start_model(), add="+")
+            self._tooltip(self.star, lambda: (
+                "Il programma si apre con questo modello"
+                if self.cap_model().key == self.start_model else
+                "Apri sempre con questo modello"))
+            self.star.pack(side="right")
             self._reset_button(row, self._model_reset_text, self.reset_cap_model).pack(
                 side="right")
             # Static section of the model (CapModel.picture), drawn the first
@@ -1214,6 +1224,18 @@ def run_gui(workdir: Path) -> None:
         def set_cap_model(self, key: str) -> None:
             self.cap_model_var.set(CAP_MODELS[key].title)
 
+        def set_start_model(self) -> None:
+            """The shown model becomes the one selected at startup (ui.json);
+            it is also the reference of "Modello"'s ↺ and of "⚙ avanzate"."""
+            self.start_model = self.cap_model().key
+            save_ui_setting("cap_model", self.start_model)
+            self._show_star()
+            self._refresh_resets()
+            self.update_adv_note()
+
+        def _show_star(self) -> None:
+            self.star.configure(text="★" if self.cap_model().key == self.start_model else "☆")
+
         def _show_cap_model(self) -> None:
             """Only the selected model's parameters in the tab (and in use)."""
             key = self.cap_model().key
@@ -1222,6 +1244,7 @@ def run_gui(workdir: Path) -> None:
                     frame.pack_forget()
             self.cap_frames[key].pack(fill="x")
             self.cap_params = self.cap_stores[key]
+            self._show_star()
             self._refresh_resets()
             self._show_cap_picture()
             self.schedule_preview()
@@ -1356,7 +1379,7 @@ def run_gui(workdir: Path) -> None:
                         out.append(p.spec.label)
                 except ValueError:
                     out.append(p.spec.label)
-            if self.cap_model().key != DEFAULT_CAP_MODEL:
+            if self.cap_model().key != self.start_model:
                 out.append("Modello tappo")
             if self.multi.get():
                 out.append("Più foto")
@@ -1528,6 +1551,8 @@ def run_gui(workdir: Path) -> None:
             ap = self.active_preset
             if ap:
                 return ap["model"], self._preset_src()
+            if self.start_model != DEFAULT_CAP_MODEL:
+                return self.start_model, "quello di apertura"
             return DEFAULT_CAP_MODEL, "predefinito"
 
         def _model_reset_text(self) -> str:
@@ -2098,6 +2123,13 @@ def save_ui_setting(key: str, value) -> None:
     f = _settings_file()
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
+
+
+def load_start_model() -> str:
+    """The cap model selected at startup (★ in the "Tappo luce" tab; an
+    unknown one, e.g. a model removed since, = the default)."""
+    key = load_ui_setting("cap_model", DEFAULT_CAP_MODEL)
+    return key if isinstance(key, str) and key in CAP_MODELS else DEFAULT_CAP_MODEL
 
 
 def load_ui_scale() -> float:
