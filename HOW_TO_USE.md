@@ -8,7 +8,10 @@ the cap, warnings below the ball; tone, mesh and cap settings appear with
 (ball + cap, already upside down for printing) and `output/lid.stl`.
 **Impostazioni → Salva…** stores all the parameters under a name
 (`presets/<name>.toml`); pick it from the list next time to reuse them for
-another ball (the photo is not part of it). Different photos around the
+another ball (the photo is not part of it). An orange **↺** next to a field
+means it differs from its reference value: click it to put back only that
+field, as in the settings picked from the list or, with none picked, the
+default (the pointer resting on it says which value). Different photos around the
 same ball: **Avanzate → Più foto** (see "Different photos" below). The
 mouse wheel only scrolls the panel: it never changes a number, a drop-down
 choice or the tab under the pointer (use the arrows, the keyboard or a click).
@@ -137,9 +140,10 @@ settings, replacing the photos there (it asks first). If even one is missing
 it changes nothing and a popup lists the missing files. The photos themselves
 are not stored.
 
-**↺** next to the selected photo's name puts its settings back: as saved in
-the chosen preset if there is one, otherwise to the defaults (the pointer
-resting on it says which).
+The **↺** next to a field of the selected photo puts back only that field:
+as saved for that photo in the chosen preset (also after moving it in the
+list), otherwise the default; a photo that was as wide as its sector gets
+the width of its sector now.
 
 ## Standard decorations
 

@@ -724,12 +724,13 @@ def test_multi_photo_presets(tmp_path, monkeypatch):
     assert seen["list_single"] == (["uno"], None, True)
 
 
-def test_reset_photo_button(tmp_path, monkeypatch):
-    """"↺" in "Più foto": the selected photo back to the active preset's
-    settings (its own ones, also after moving it), else to the defaults; what
-    it does shows on hover."""
+def test_field_reset_arrows(tmp_path, monkeypatch, ring_model):
+    """"↺" next to each field: shown only when the value differs from its
+    reference (the active preset's value, else the default), puts back only
+    that field. "Più foto": the selected photo's settings as saved in the
+    preset (they follow the photo when moved), else the defaults."""
     tk = pytest.importorskip("tkinter")
-    from tkinter import simpledialog
+    from tkinter import messagebox, simpledialog
 
     from PIL import Image
 
@@ -744,6 +745,43 @@ def test_reset_photo_button(tmp_path, monkeypatch):
     def mainloop(self, n=0):
         app = self.app
 
+        def shown(p) -> bool:
+            return p.reset_w.cget("text") == "↺"
+
+        dia, cut = app.params["diameter"], app.cap_params["cut_diameter"]
+        # No preset: the defaults.
+        seen["start"] = [w.cget("text") for w, _ in app._resets]
+        dia.var.set("70")
+        app.params["lat_max"].var.set("50")
+        seen["default"] = (shown(dia), dia.reset_text())
+        app.reset_field(dia)
+        seen["default_done"] = (dia.var.get(), shown(dia), app.params["lat_max"].var.get())
+        # Saved preset = the new reference; cap fields too.
+        dia.var.set("70")
+        cut.var.set("42")
+        monkeypatch.setattr(simpledialog, "askstring", lambda *a, **k: "uno")
+        app.save_preset()
+        seen["saved"] = (shown(dia), shown(cut))
+        dia.var.set("75")
+        cut.var.set("40")
+        seen["preset_text"] = dia.reset_text()
+        app.reset_field(dia)
+        app.reset_field(cut)
+        seen["preset"] = (dia.var.get(), cut.var.get(), shown(dia), shown(cut))
+        # Cap model: back to the preset's; another model's fields: defaults.
+        app.set_cap_model(ring_model.key)
+        seen["model_text"] = app._model_reset_text()
+        ring = app.cap_params["ring_height"]
+        ring.var.set("5")
+        seen["ring_text"] = ring.reset_text()
+        app.reset_cap_model()
+        seen["model"] = (app.cap_model().key, app._model_reset_text())
+        # Preset deleted: the defaults again.
+        monkeypatch.setattr(messagebox, "askyesno", lambda *a, **k: True)
+        app.delete_preset()
+        seen["deleted"] = (shown(dia), "predefinito" in dia.reset_text())
+
+        # "Più foto".
         def edit(i, **values):
             app.slot_sel = i
             app._show_slots()
@@ -753,49 +791,35 @@ def test_reset_photo_button(tmp_path, monkeypatch):
         def raw(i, *keys):
             return [app.slots[i]["raw"][k] for k in keys]
 
+        sp = app.slot_params
         app.multi.set(True)
         app.on_multi()
-        seen["off"] = app.slot_reset_btn.instate(["disabled"])
+        seen["no_photo"] = sp["shadows"].reset_text()
         for name in ("a.png", "b.png"):
             app.add_slot(photos / name)
-        app.name_var.set("mia palla")
-        # No preset: the defaults, full sector width; the other photo untouched.
         edit(0, shadows="20")
         edit(1, shadows="40", zoom="2", lon_span="90")
-        seen["text_default"] = app._slot_reset_text()
-        app.slot_reset_btn.invoke()
-        seen["default"] = (raw(1, "shadows", "zoom", "lon_span"), raw(0, "shadows"),
-                           app.slot_params["shadows"].var.get(), app.name_var.get())
-        # Preset saved, then edited and the photos swapped: each its own settings.
+        seen["slot_text"] = sp["shadows"].reset_text()
+        app.reset_field(sp["shadows"])
+        app.reset_field(sp["lon_span"])
+        seen["slot_default"] = (raw(1, "shadows", "zoom", "lon_span"), raw(0, "shadows"),
+                                shown(sp["zoom"]), shown(sp["shadows"]))
         edit(1, shadows="60")
         monkeypatch.setattr(simpledialog, "askstring", lambda *a, **k: "due")
         app.save_preset()
         edit(0, shadows="5", invert=True)
-        app.move_slot(1)  # a.png is now photo 2
-        seen["text_preset"] = app._slot_reset_text()
-        app.slot_reset_btn.invoke()
-        seen["preset"] = raw(1, "shadows", "invert")
-        # A photo that isn't in the preset: the defaults.
+        app.move_slot(1)  # a.png is now photo 2, selected
+        seen["slot_preset_text"] = sp["shadows"].reset_text()
+        app.reset_field(sp["shadows"])
+        seen["slot_preset"] = raw(1, "shadows", "invert")
+        app.reset_field(sp["invert"])
+        seen["slot_preset"] += raw(1, "invert")
+        # A photo that isn't in the preset: the defaults (full sector width).
         app.add_slot(photos / "c.png")
         edit(2, shadows="70")
-        seen["text_extra"] = app._slot_reset_text()
-        app.slot_reset_btn.invoke()
-        seen["extra"] = raw(2, "shadows", "lon_span")
-        # Reloaded: by position again.
-        app.load_preset("due")
-        edit(0, shadows="1")
-        app.reset_slot()
-        seen["reloaded"] = raw(0, "shadows")
-        # Hover: the explanation pops up, and goes away with the pointer.
-        self.update_idletasks()
-        app.slot_reset_btn.event_generate("<Enter>")
-        done = tk.BooleanVar(value=False)
-        self.after(ui.TOOLTIP_MS + 200, lambda: done.set(True))
-        self.wait_variable(done)
-        pop = app._info_pop
-        seen["hover"] = pop and pop.winfo_children()[0].cget("text")
-        app.slot_reset_btn.event_generate("<Leave>")
-        seen["left"] = app._info_pop is None
+        seen["extra_text"] = sp["shadows"].reset_text()
+        app.reset_field(sp["shadows"])
+        seen["extra"] = raw(2, "shadows", "lon_span") + [sp["lon_span"].reset_text()]
         self.destroy()
 
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
@@ -804,15 +828,24 @@ def test_reset_photo_button(tmp_path, monkeypatch):
         ui.run_gui(tmp_path)
     except tk.TclError as e:
         pytest.skip(f"no usable display: {e}")
-    assert seen["off"]
-    assert "predefiniti" in seen["text_default"] and "«" not in seen["text_default"]
-    assert seen["default"] == (["0", "1", "180"], ["20"], "0", "mia palla")
-    assert "«due»" in seen["text_preset"] and "come salvata" in seen["text_preset"]
-    assert seen["preset"] == ["20", False]
-    assert "predefiniti" in seen["text_extra"] and "non fa parte" in seen["text_extra"]
-    assert seen["extra"] == ["0", "120"]
-    assert seen["reloaded"] == ["20"]
-    assert seen["hover"] and "«due»" in seen["hover"] and seen["left"]
+    assert set(seen["start"]) == {""}  # all at their defaults: no arrow
+    assert seen["default"][0] and "80" in seen["default"][1]
+    assert "predefinito" in seen["default"][1]
+    assert seen["default_done"] == ("80", False, "50")  # only that field
+    assert seen["saved"] == (False, False)
+    assert "70" in seen["preset_text"] and "«uno»" in seen["preset_text"]
+    assert seen["preset"] == ("70", "42", False, False)
+    assert "Lucina" in seen["model_text"] and "«uno»" in seen["model_text"]
+    assert "3" in seen["ring_text"] and "predefinito" in seen["ring_text"]
+    assert seen["model"] == ("screw-lid", "")
+    assert seen["deleted"] == (True, True)
+    assert seen["no_photo"] == ""
+    assert "predefinito" in seen["slot_text"] and "«" not in seen["slot_text"]
+    assert seen["slot_default"] == (["0", "2", "180"], ["20"], True, False)
+    assert "«due»" in seen["slot_preset_text"] and "questa foto" in seen["slot_preset_text"]
+    assert seen["slot_preset"] == ["20", True, False]
+    assert "non fa parte" in seen["extra_text"]
+    assert seen["extra"] == ["0", "120", ""]
 
 
 def test_preview_several_photos():

@@ -169,9 +169,17 @@ slots added later (`multi_preset`, `add_slot`), sector = 360/N saved so
 (`toggle_original`) shows the saved file list read-only in the list box, each
 next to the slot in that place; "Applica lista originale" (`apply_original`,
 `original_files`) replaces the slots with those files only if all are found
-(`resolve_photo`), else a popup lists the missing ones. "↺" (`reset_slot`):
-selected photo back to its settings in the active preset (slot's `saved`,
-follows the photo when moved; None = not in the preset), else the defaults.
+(`resolve_photo`), else a popup lists the missing ones. "↺" per field
+(`_section` column 2, `_reset_button`, `reset_field`): only that field back
+to its reference `p.ref(p)` -> (value, source) | None, shown (orange) only
+when the value differs (`_refresh_resets` when the reference changes):
+`_main_ref` = the `active_preset` (loaded/saved, cleared on delete or when
+the preset list no longer shows it; missing key = default) else default;
+`_cap_ref` = the preset's only if saved with that model; `_slot_ref` = the
+selected photo's `saved` (its [photo.N], follows the photo when moved), else
+default, lon_span adapted like `_resector`; "Modello" has one too
+(`reset_cap_model`). "Valori predefiniti" still resets the main tabs to the
+defaults. Test: `test_field_reset_arrows`.
 Symbol-only buttons get a hover name with `_tooltip` (floating, same popup).
 "Tappo luce" tab (`_cap_page`): "Modello" list of the cap models (combobox of
 titles, `cap_model()` / `set_cap_model(key)`), then the selected model's

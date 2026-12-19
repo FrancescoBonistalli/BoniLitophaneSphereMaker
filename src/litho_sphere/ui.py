@@ -29,6 +29,7 @@ import subprocess
 import sys
 import threading
 import traceback
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -422,6 +423,10 @@ def run_gui(workdir: Path) -> None:
             # Loaded / saved "Più foto" preset: {"name", "photos": [{file, PHOTO_KEYS}]}.
             self.multi_preset: dict | None = None
             self.showing_original = False  # list box shows the preset's file list
+            # Loaded / saved preset: {"name", "sphere", "model", "cap"}; the
+            # fields' "↺" go back to its values (else to the defaults).
+            self.active_preset: dict | None = None
+            self._resets: list[tuple[ttk.Label, Callable[[], str]]] = []
             self._info_anchor = None
             # The wheel only scrolls: Tk's own bindings that change a number
             # (spinbox), a drop-down choice (combobox) or the tab (notebook) are
@@ -575,7 +580,7 @@ def run_gui(workdir: Path) -> None:
                 for sec, specs in secs:
                     self._section(page.inner, sec, specs,
                                   {s.name: raw.get(s.name, getattr(d, s.name)) for s in specs},
-                                  self.params)
+                                  self.params, self._main_ref)
                     if sec == "Posizione della foto":
                         self._main_photo_widgets += self._pan_pad(
                             page.inner, self.params, self.pan_info)
@@ -642,6 +647,7 @@ def run_gui(workdir: Path) -> None:
             self.collapsed &= set(self.panels)
             self._layout_panels()
             self._built = True
+            self._refresh_resets()
             self.show_advanced(save=False)
 
         def set_ui_scale(self, scale: float, save: bool = True) -> None:
@@ -756,8 +762,12 @@ def run_gui(workdir: Path) -> None:
 
             def start(_e) -> None:
                 stop()
-                timer.append(self.root.after(TOOLTIP_MS, lambda: self.show_info(
-                    w, text() if callable(text) else text)))
+                timer.append(self.root.after(TOOLTIP_MS, show))
+
+            def show() -> None:
+                t = text() if callable(text) else text
+                if t:  # "" = nothing to say now (e.g. a hidden "↺")
+                    self.show_info(w, t)
 
             w.bind("<Enter>", start, add="+")
             for seq in ("<Leave>", "<Button-1>", "<Destroy>"):
@@ -854,16 +864,14 @@ def run_gui(workdir: Path) -> None:
             self.slot_title = tk.StringVar()
             row = ttk.Frame(inner)
             row.pack(fill="x", padx=6, pady=(8, 0))
-            self.slot_reset_btn = ttk.Button(row, text="↺", width=3, command=self.reset_slot)
-            self.slot_reset_btn.pack(side="right")
-            self._tooltip(self.slot_reset_btn, self._slot_reset_text)
             ttk.Label(row, textvariable=self.slot_title, font="TkHeadingFont").pack(
                 side="left")
             spec = {s.name: s for _, specs in SPHERE_SECTIONS for s in specs}
             pos = [spec[k] for k in PHOTO_KEYS if k not in TONE_KEYS]
             tone = [spec[k] for k in TONE_KEYS]
             self._section(inner, "Posizione e ritaglio di questa foto", pos,
-                          {s.name: raw[s.name] for s in pos}, self.slot_params)
+                          {s.name: raw[s.name] for s in pos}, self.slot_params,
+                          self._slot_ref)
             self.slot_pan_info = tk.StringVar()
             self._slot_widgets = self._pan_pad(inner, self.slot_params, self.slot_pan_info)
             row = ttk.Frame(inner)
@@ -871,10 +879,11 @@ def run_gui(workdir: Path) -> None:
             b = ttk.Button(row, text="Larghezza senza ritaglio",
                            command=lambda: self.no_crop_width(slot=True))
             b.pack(side="left")
-            self._slot_widgets += [b, self.slot_reset_btn]
+            self._slot_widgets.append(b)
             self._slot_nocrop_btn = b
             self._section(inner, "Tono di questa foto", tone,
-                          {s.name: raw[s.name] for s in tone}, self.slot_params)
+                          {s.name: raw[s.name] for s in tone}, self.slot_params,
+                          self._slot_ref)
             for k, p in self.slot_params.items():
                 self._slot_widgets += p.widgets
                 p.var.trace_add("write", lambda *a, k=k: self._slot_store(k))
@@ -953,6 +962,7 @@ def run_gui(workdir: Path) -> None:
                     else "Scegli una foto dall'elenco.")
                 self.slot_pan_info.set("")
             self._enable(self._slot_widgets, sel is not None and not original)
+            self._refresh_resets()  # their reference: this photo's saved settings
 
         def _slots_changed(self) -> None:
             self.showing_original = False  # back to the real list
@@ -1076,30 +1086,6 @@ def run_gui(workdir: Path) -> None:
             return (self.slots[self.slot_sel].get("saved")
                     if self.multi_preset and self.slot_sel is not None else None)
 
-        def _slot_reset_text(self) -> str:
-            if self._slot_saved() is not None:
-                return ("Ripristina questa foto come salvata nelle impostazioni "
-                        f"«{self.multi_preset['name']}»")
-            return "Ripristina i valori predefiniti di questa foto" + (
-                f" (non fa parte delle impostazioni «{self.multi_preset['name']}»)"
-                if self.multi_preset and self.slots else "")
-
-        def reset_slot(self) -> None:
-            """↺: the selected photo's settings back to the active preset's, or
-            to the defaults (photo as wide as its sector)."""
-            if self.slot_sel is None:
-                return
-            sl, saved = self.slots[self.slot_sel], self._slot_saved()
-            sl["raw"] = self._preset_raw(saved or {})  # {} = all defaults
-            sl["sector"] = (360.0 / len(self.multi_preset["photos"]) if saved is not None
-                            else SphereConfig().sector)
-            self._resector()  # full width then = full width now
-            self._show_slots()  # (not _slots_changed: it would reset the file name)
-            self.schedule_preview()
-            self.status.set(f"↺ Foto {self.slot_sel + 1}: " + (
-                f"impostazioni salvate in «{self.multi_preset['name']}»"
-                if saved is not None else "valori predefiniti"))
-
         def add_chosen(self) -> None:
             name = self.add_var.get()
             if name:
@@ -1161,6 +1147,8 @@ def run_gui(workdir: Path) -> None:
                 f"{self.cap_model().title}: {self.cap_model().hint}\n\nOgni modello di "
                 "tappo con alloggio luce va bene per qualsiasi palla e ha le sue misure, "
                 "qui sotto.")).pack(side="right")
+            self._reset_button(row, self._model_reset_text, self.reset_cap_model).pack(
+                side="right")
             # Static section of the model (CapModel.picture), drawn the first
             # time it is seen (~0.3 s: not at startup).
             self.cap_pic = ttk.Label(parent, anchor="center")
@@ -1172,7 +1160,8 @@ def run_gui(workdir: Path) -> None:
                 frame, store, d = ttk.Frame(parent), {}, m.defaults()
                 for title, names in m.sections():
                     specs = [Spec(n, *m.labels[n], rng=(0, 60, 0.1)) for n in names]
-                    self._section(frame, title, specs, d, store)
+                    self._section(frame, title, specs, d, store,
+                                  lambda p, k=key: self._cap_ref(k, p))
                 self.cap_stores[key], self.cap_frames[key] = store, frame
             self.cap_model_var.trace_add("write", lambda *a: self._show_cap_model())
             self._show_cap_model()
@@ -1192,6 +1181,7 @@ def run_gui(workdir: Path) -> None:
                     frame.pack_forget()
             self.cap_frames[key].pack(fill="x")
             self.cap_params = self.cap_stores[key]
+            self._refresh_resets()
             self._show_cap_picture()
             self.schedule_preview()
             self.update_adv_note()
@@ -1358,10 +1348,12 @@ def run_gui(workdir: Path) -> None:
                 f()
 
         def _section(self, parent, title: str, specs: list[Spec], defaults: dict,
-                     store: dict[str, Param]) -> None:
+                     store: dict[str, Param], ref: Callable) -> None:
+            """A box of parameters: label, field, "↺" (back to `ref(p)`
+            = (value, where it comes from), None = nothing to go back to), slider, ⓘ."""
             box = ttk.LabelFrame(parent, text=title, padding=(6, 2))
             box.pack(fill="x", padx=6, pady=4)
-            box.columnconfigure(2, weight=1)
+            box.columnconfigure(3, weight=1)
             for i, s in enumerate(specs):
                 p = Param(s, defaults[s.name])
                 store[s.name] = p
@@ -1381,11 +1373,124 @@ def run_gui(workdir: Path) -> None:
                 p.widgets.append(w)
                 if s.slider:
                     sc = self._slider(box, p)
-                    sc.grid(row=i, column=2, sticky="ew")
+                    sc.grid(row=i, column=3, sticky="ew")
                     p.widgets.append(sc)
-                self._info(box, f"{s.label}: {s.hint}").grid(row=i, column=3, sticky="e")
-                p.var.trace_add("write", lambda *a: (self.schedule_preview(),
-                                                     self.update_adv_note()))
+                p.ref = ref
+                p.reset_text = lambda p=p: self._reset_text(p)
+                p.reset_w = self._reset_button(box, p.reset_text, lambda p=p: self.reset_field(p))
+                p.reset_w.grid(row=i, column=2, sticky="w", padx=(0, 4))
+                self._info(box, f"{s.label}: {s.hint}").grid(row=i, column=4, sticky="e")
+                p.var.trace_add("write", lambda *a, p=p: (
+                    self.schedule_preview(), self.update_adv_note(),
+                    self._show_reset(p.reset_w, p.reset_text)))
+
+        # ------------------------------------------------------------ "↺" per field
+        def _reset_button(self, parent, text: Callable[[], str],
+                          command: Callable[[], None]) -> ttk.Label:
+            """"↺" that puts one field back to its reference value; shown only
+            when `text()` (the hover explanation) is not "" = the value differs."""
+            w = ttk.Label(parent, text="", width=2, anchor="center", foreground="#c25a00")
+            w.bind("<Button-1>", lambda e: command() if text() else None, add="+")
+            self._tooltip(w, text)
+            self._resets.append((w, text))
+            return w
+
+        @staticmethod
+        def _show_reset(w: ttk.Label, text: Callable[[], str]) -> None:
+            on = bool(text())
+            w.configure(text="↺" if on else "", cursor="hand2" if on else "")
+
+        def _refresh_resets(self) -> None:
+            """Show / hide every "↺" (their reference changed: preset loaded,
+            saved or dropped, another photo selected, …)."""
+            if getattr(self, "_built", False):
+                for w, text in self._resets:
+                    self._show_reset(w, text)
+
+        def _preset_src(self) -> str:
+            return f"come nelle impostazioni «{self.active_preset['name']}»"
+
+        def _main_ref(self, p: Param) -> tuple:
+            """Reference of a shared parameter: the active preset's value
+            (missing there = default, as when it is loaded), else the default."""
+            ap = self.active_preset
+            if ap:
+                return ap["sphere"].get(p.spec.name, p.default), self._preset_src()
+            return p.default, "valore predefinito"
+
+        def _cap_ref(self, key: str, p: Param) -> tuple:
+            """Reference of a cap model's parameter: the active preset's if it
+            was saved with that model, else the default."""
+            ap = self.active_preset
+            if ap and ap["model"] == key:
+                return ap["cap"].get(p.spec.name, p.default), self._preset_src()
+            return p.default, "valore predefinito"
+
+        def _slot_ref(self, p: Param) -> tuple | None:
+            """Reference of the selected photo's parameter: as saved for it in
+            the active "Più foto" preset (follows the photo when moved), else
+            the default; a photo as wide as its sector then is as wide as its
+            sector now (like _resector). None = no photo selected."""
+            if self.slot_sel is None or self.showing_original or not self.slots:
+                return None
+            saved, mp = self._slot_saved(), self.multi_preset
+            v = (saved or {}).get(p.spec.name, p.default)
+            if p.spec.name == "lon_span":
+                then = (360.0 / len(mp["photos"]) if saved is not None
+                        else SphereConfig().sector)
+                now = 360.0 / len(self.slots)
+                if v >= then - 1e-6 or v > now:
+                    v = now
+            if saved is not None:
+                return v, f"come salvato per questa foto in «{mp['name']}»"
+            return v, "valore predefinito" + (
+                f" (questa foto non fa parte di «{mp['name']}»)" if mp else "")
+
+        @staticmethod
+        def _same(p: Param, v) -> bool:
+            try:
+                cur = p.get()
+            except ValueError:
+                return False  # not a valid value: different
+            if p.spec.kind == "bool":
+                return cur == bool(v)
+            if p.spec.kind == "choice":
+                return cur == str(v)
+            return abs(float(cur) - float(v)) < 1e-9
+
+        def _reset_text(self, p: Param) -> str:
+            """Hover text of a field's "↺"; "" = already at its reference."""
+            ref = p.ref(p)
+            if ref is None or self._same(p, ref[0]):
+                return ""
+            v, src = ref
+            shown = ("sì" if v else "no") if p.spec.kind == "bool" else Param.fmt(v)
+            return f"Ripristina {p.spec.label}: {shown} ({src})"
+
+        def reset_field(self, p: Param) -> None:
+            """"↺" of one field: back to its reference (preset, else default)."""
+            ref = p.ref(p)
+            if ref is not None:
+                p.var.set(bool(ref[0]) if p.spec.kind == "bool" else Param.fmt(ref[0]))
+
+        def _model_ref(self) -> tuple[str, str]:
+            ap = self.active_preset
+            if ap:
+                return ap["model"], self._preset_src()
+            return DEFAULT_CAP_MODEL, "predefinito"
+
+        def _model_reset_text(self) -> str:
+            key, src = self._model_ref()
+            if self.cap_model().key == key:
+                return ""
+            return f"Ripristina il modello: {CAP_MODELS[key].title} ({src})"
+
+        def reset_cap_model(self) -> None:
+            self.set_cap_model(self._model_ref()[0])
+
+        def _set_active_preset(self, preset: dict | None) -> None:
+            self.active_preset = preset
+            self._refresh_resets()
 
         def _slider(self, parent, p: Param):
             lo, hi, step = p.spec.rng
@@ -1554,6 +1659,7 @@ def run_gui(workdir: Path) -> None:
             if self.preset_var.get() not in names:
                 self.preset_var.set("")
                 self._set_multi_preset(None)
+                self._set_active_preset(None)
 
         def save_preset(self) -> None:
             try:
@@ -1594,6 +1700,8 @@ def run_gui(workdir: Path) -> None:
             for sl, ph in zip(self.slots, photos or []):
                 sl["saved"] = ph
             self._set_multi_preset({"name": path.stem, "photos": photos} if photos else None)
+            self._set_active_preset({"name": path.stem, "sphere": sphere, "model": model.key,
+                                     "cap": cap})
             self.status.set(f"✔ Impostazioni «{path.stem}» salvate in {PRESETS_DIR}/"
                             + (f" ({len(photos)} foto)" if photos else ""))
 
@@ -1648,6 +1756,8 @@ def run_gui(workdir: Path) -> None:
                 self._set_multi_preset(None)
             if unknown:  # e.g. a parameter renamed or removed since it was saved
                 msg += " (ignorati: " + ", ".join(unknown) + ")"
+            self._set_active_preset({"name": name, "sphere": data["sphere"], "model": key,
+                                     "cap": cap})
             self.status.set(msg)
             self.schedule_preview()
 
@@ -1661,6 +1771,7 @@ def run_gui(workdir: Path) -> None:
             preset_path(self.presets_dir, name).unlink(missing_ok=True)
             self.preset_var.set("")
             self._set_multi_preset(None)
+            self._set_active_preset(None)
             self.refresh_presets()
             self.status.set(f"Impostazioni «{name}» eliminate.")
 
