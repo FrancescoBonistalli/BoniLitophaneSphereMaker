@@ -156,7 +156,10 @@ resets. Right: photo from `photos/` (none chosen at startup, like "Più foto": p
 ball, `refresh_photos` never picks one), parameters (tabs "Tono e mesh" and
 "Tappo luce" hidden unless the "Avanzate" checkbox, `adv_pages`; hidden values
 still apply, "⚙ avanzate modificate" shows when they differ from the defaults;
-the cap on/off + "capovolta" checkboxes are always visible, `_cap_options`;
+the cap on/off + "capovolta" + "Solo tappo" checkboxes are always visible,
+`_cap_options`; "Solo tappo" (`lid_only`, not saved in presets) greys out the
+other two and Generate runs only `lid_job` (`generate_lid`, no photo needed)
+— `test_lid_only`;
 "Più foto" tab `_multi_page`: `slots` = [{path, raw field contents, sector}],
 one editor (`slot_params`) loaded with the selected slot, `_resector` gives
 full-width photos the new sector when photos are added/removed, the main

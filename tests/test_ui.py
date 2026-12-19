@@ -13,6 +13,7 @@ from litho_sphere.preview import BACKGROUND, PreviewRenderer, analyse, icon, ren
 from litho_sphere.sphere.config import load_defaults
 from litho_sphere.ui import (
     build_jobs,
+    lid_job,
     list_photos,
     list_presets,
     load_preset,
@@ -93,6 +94,11 @@ def test_jobs_options(tmp_path):
     assert len(build_jobs(Path("p.jpg"), "x", defaults, None, False, tmp_path)) == 1
     jobs = build_jobs(Path("p.jpg"), "x", {**defaults, "pan_y": -30.0}, None, False, tmp_path)
     assert jobs[0].argv[-2:] == ["--pan-y", "-30"]
+    # "Solo tappo": the lid job alone, the same as the third one above.
+    assert lid_job("x", cap, tmp_path).output == tmp_path / "lid.stl"
+    big = {**cap, "cut_diameter": 42.0}
+    jobs = build_jobs(Path("p.jpg"), "x", dict(defaults), big, True, tmp_path)
+    assert lid_job("x", big, tmp_path) == jobs[2]
 
 
 def test_jobs_run(tmp_path):
@@ -446,6 +452,55 @@ def test_cap_model_choice(tmp_path, monkeypatch, ring_model):
     assert seen["loaded"] == ("ring", "5")
     assert seen["old"] == ("screw-lid", "44")
     assert seen["future"][0] == SCREW_LID.key and "modello tappo «x»" in seen["future"][1]
+
+
+def test_lid_only(tmp_path, monkeypatch, ring_model):
+    """"Solo tappo": the other two cap checkboxes are read-only and Generate
+    runs only the selected model's lid (no photo needed)."""
+    tk = pytest.importorskip("tkinter")
+    from tkinter import messagebox
+
+    from litho_sphere import ui
+
+    seen, ran, errors = {}, [], []
+
+    def states(app):
+        return str(app.cap_check["state"]), str(app.flip_check["state"])
+
+    def mainloop(self, n=0):
+        app = self.app
+        app._worker = lambda jobs, drop: ran.append(([j.title for j in jobs],
+                                                     [j.output.name for j in jobs], drop))
+        seen["off"] = states(app)
+        app.lid_only.set(True)
+        seen["on"] = states(app)
+        app.use_cap.set(False)  # e.g. a preset loaded meanwhile
+        seen["on_nocap"] = states(app)
+        app.generate()  # no photo chosen: fine
+        app.set_cap_model("cr123a")
+        app.cap_params["thread_turns"].var.set("4")
+        app.name_var.set("rosso")
+        app.generate()
+        app.set_cap_model("ring")  # no lid
+        app.generate()
+        app.set_cap_model("screw-lid")
+        app.lid_only.set(False)
+        seen["back"] = states(app)
+        self.destroy()
+
+    monkeypatch.setattr(messagebox, "showerror", lambda *a: errors.append(a))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setattr(tk.Tk, "mainloop", mainloop)
+    try:
+        ui.run_gui(tmp_path)
+    except tk.TclError as e:
+        pytest.skip(f"no usable display: {e}")
+    assert seen["off"] == ("normal", "normal")
+    assert seen["on"] == seen["on_nocap"] == ("disabled", "disabled")
+    assert seen["back"] == ("normal", "disabled")  # the cap is still off
+    assert ran == [(["Coperchio"], ["lid.stl"], False),
+                   (["Coperchio"], ["rosso_lid_cr123a.stl"], False)]
+    assert len(errors) == 1 and "non ha un coperchio" in errors[0][1]
 
 
 def test_cap_readout(tmp_path, monkeypatch):

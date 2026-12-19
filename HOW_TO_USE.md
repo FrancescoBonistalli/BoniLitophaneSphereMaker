@@ -19,6 +19,9 @@ choice or the tab under the pointer (use the arrows, the keyboard or a click).
 The **–** / **□** buttons on the right of *Tappo luce* and *Genera* reduce
 that section to its title row (it stays in its place, at the bottom; the
 tabs get the room) or expand it again; the choice is remembered.
+**Solo tappo** (in *Tappo luce*): **Genera** makes only the lid of the chosen
+model (`output/lid.stl`, or `<name>_lid…` with non-default measurements), no
+ball and no photo needed; the other two boxes are greyed out meanwhile.
 **Avanzate → Tappo luce** starts with **Modello**, the list of cap +
 light-housing models (*Lucina a batteria, coperchio a vite* and *Pila CR123A e
 LED (luce di Batte), coperchio interruttore*, see below);

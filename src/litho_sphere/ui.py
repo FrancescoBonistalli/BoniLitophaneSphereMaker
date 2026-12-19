@@ -173,15 +173,30 @@ def _photo_opts(per_photo: list[dict], defaults: dict) -> list[str]:
     return out
 
 
+def lid_job(name: str, cap: dict, out_dir: Path,
+            cap_model: str = DEFAULT_CAP_MODEL) -> Job | None:
+    """The litho-lid command for the cap model `cap_model` with the parameters
+    `cap`, None if the model has no lid. The lid goes to out_dir/<model's
+    lid_file, lid.stl>, or <name>_<lid_file> if its parameters differ from the
+    defaults."""
+    model = CAP_MODELS[cap_model]
+    if model.make_lid is None:
+        return None
+    params = model.lid_params()
+    lid_opts = _opts({k: v for k, v in cap.items() if k in params}, model.defaults())
+    model_opt = [] if cap_model == DEFAULT_CAP_MODEL else ["--model", cap_model]
+    lid = out_dir / (model.lid_file if not lid_opts else f"{name}_{model.lid_file}")
+    return Job("Coperchio", _py("litho_sphere.caps.cli", "lid_main")
+               + ["-o", str(lid)] + model_opt + lid_opts, lid)
+
+
 def build_jobs(photo: Path | list[Path], name: str, sphere: dict, cap: dict | None,
                flip: bool, out_dir: Path, per_photo: list[dict] | None = None,
                cap_model: str = DEFAULT_CAP_MODEL) -> list[Job]:
     """The CLI commands Generate runs: ball, then (with the cap) cap and lid.
-    `cap` = the parameters of the cap model `cap_model` (caps/models.py). The
-    lid (if the model has one) goes to out_dir/<model's lid_file, lid.stl>,
-    or <name>_<lid_file> if its parameters differ from the defaults. Several
-    photos: a list of paths + per_photo (their own PHOTO_KEYS values; the
-    sphere dict's ones are then unused)."""
+    `cap` = the parameters of the cap model `cap_model` (caps/models.py); lid:
+    see lid_job. Several photos: a list of paths + per_photo (their own
+    PHOTO_KEYS values; the sphere dict's ones are then unused)."""
     ball = out_dir / f"{name}.stl"
     defaults = load_defaults()
     if per_photo is None:
@@ -203,14 +218,8 @@ def build_jobs(photo: Path | list[Path], name: str, sphere: dict, cap: dict | No
     jobs.append(Job("Tappo", _py("litho_sphere.caps.cli", "main")
                     + [str(ball), "-o", str(capped)] + (["--flip"] if flip else []) + model_opt
                     + _opts({k: v for k, v in cap.items() if k in params}, d), capped))
-    if model.make_lid is None:
-        return jobs
-    params = model.lid_params()
-    lid_opts = _opts({k: v for k, v in cap.items() if k in params}, d)
-    lid = out_dir / (model.lid_file if not lid_opts else f"{name}_{model.lid_file}")
-    jobs.append(Job("Coperchio", _py("litho_sphere.caps.cli", "lid_main")
-                    + ["-o", str(lid)] + model_opt + lid_opts, lid))
-    return jobs
+    lid = lid_job(name, cap, out_dir, cap_model)
+    return jobs if lid is None else [*jobs, lid]
 
 
 def list_photos(folder: Path) -> list[Path]:
@@ -1238,30 +1247,40 @@ def run_gui(workdir: Path) -> None:
                                   before=self.cap_frames[m.key])
 
         def _cap_options(self, parent) -> None:
-            """The two cap checkboxes, always visible under the tabs (the cap
-            measures are in the advanced "Tappo luce" tab)."""
+            """The cap checkboxes, always visible under the tabs (the cap
+            measures are in the advanced "Tappo luce" tab). "Solo tappo" =
+            Generate makes only the lid: the other two then don't apply."""
             box = self._panel(parent, "cap", "Tappo luce")
             self.use_cap = tk.BooleanVar(value=True)
             self.flip = tk.BooleanVar(value=True)
+            self.lid_only = tk.BooleanVar(value=False)
             hints = {"cap": "Taglia la cima della palla e aggiunge il tappo con l'alloggio "
                             "per la lucina; Genera fa anche il coperchio, se il modello ne "
                             "ha uno (modello e misure nelle Avanzate, scheda «Tappo "
                             "luce»).",
                      "flip": "Salva la palla con il tappo in basso, già orientata per la "
-                             "stampa (tappo appoggiato sul piatto)."}
-            cap = ttk.Checkbutton(box, text="Aggiungi il tappo (+ coperchio)",
-                                  variable=self.use_cap)
+                             "stampa (tappo appoggiato sul piatto).",
+                     "lid": "Genera fa solo il tappo da avvitare (il coperchio) del modello "
+                            "scelto, con le sue misure: niente palla, la foto non serve. "
+                            "Le altre due caselle intanto non contano."}
+            self.cap_check = ttk.Checkbutton(box, text="Aggiungi il tappo (+ coperchio)",
+                                             variable=self.use_cap)
             self.flip_check = ttk.Checkbutton(box, text="Capovolta, pronta da stampare",
                                               variable=self.flip)
-            for w, key in ((cap, "cap"), (self.flip_check, "flip")):
+            lid = ttk.Checkbutton(box, text="Solo tappo", variable=self.lid_only)
+            for w, key in ((self.cap_check, "cap"), (self.flip_check, "flip"), (lid, "lid")):
                 w.pack(side="left")
                 self._info(box, hints[key]).pack(side="left", padx=(0, 16))
 
             def cap_toggled(*_a) -> None:  # also when a preset sets it
-                self.flip_check.configure(state="normal" if self.use_cap.get() else "disabled")
+                only = self.lid_only.get()
+                self.cap_check.configure(state="disabled" if only else "normal")
+                self.flip_check.configure(
+                    state="normal" if self.use_cap.get() and not only else "disabled")
                 self.schedule_preview()
 
             self.use_cap.trace_add("write", cap_toggled)
+            self.lid_only.trace_add("write", cap_toggled)
 
         def _panel(self, parent, key: str, title: str, padding=0) -> ttk.Frame:
             """Section under the tabs with a title row: "–" reduces it to that
@@ -1892,6 +1911,9 @@ def run_gui(workdir: Path) -> None:
 
         # ------------------------------------------------------------ generate
         def generate(self) -> None:
+            if self.lid_only.get():
+                self.generate_lid()
+                return
             multi = self.multi.get()
             try:
                 cfg, _ = self.configs()  # validate
@@ -1930,14 +1952,37 @@ def run_gui(workdir: Path) -> None:
                     "Sovrascrivere?", "Esistono già in output/:\n" + "\n".join(exist)
                     + "\n\nSovrascriverli?"):
                 return
+            self._start(jobs, cap is not None and not self.keep_ball.get())
+
+        def generate_lid(self) -> None:
+            """"Solo tappo": only the selected model's lid, no ball (no photo
+            needed; the name is used only if the lid isn't the standard one)."""
+            m = self.cap_model()
+            if m.make_lid is None:
+                messagebox.showerror("Solo tappo", f"Il modello «{m.title}» non ha un "
+                                     "coperchio da stampare a parte.")
+                return
+            try:
+                cap = {k: p.get() for k, p in self.cap_params.items()}
+                m.config(**cap)  # validate
+            except (ValueError, TypeError) as e:
+                messagebox.showerror("Parametri non validi", str(e))
+                return
+            photo = None if self.multi.get() else self.photo_path()
+            name = self.name_var.get().strip() or (photo.stem if photo else "tappo")
+            if "/" in name:
+                messagebox.showerror("Nome file", "Il nome non può contenere «/».")
+                return
+            self._start([lid_job(name, cap, self.out_dir, m.key)], False)
+
+        def _start(self, jobs: list[Job], drop_ball: bool) -> None:
             self.cancelled = False
             self.gen_btn.configure(state="disabled")
             self.stop_btn.configure(state="normal")
             self.progress.start(12)
             self.status.set("Generazione in corso…")
             self._log_clear()
-            drop = cap is not None and not self.keep_ball.get()
-            threading.Thread(target=self._worker, args=(jobs, drop), daemon=True).start()
+            threading.Thread(target=self._worker, args=(jobs, drop_ball), daemon=True).start()
 
         def _worker(self, jobs: list[Job], drop_ball: bool) -> None:
             env = dict(os.environ, PYTHONUNBUFFERED="1")
