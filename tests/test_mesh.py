@@ -109,8 +109,11 @@ def test_edge_fade_white_vignette():
     (min_thickness) over edge_fade mm measured on the ball; deeper in, and
     with 0, the photo is untouched; sides meeting the next copy don't fade;
     per photo with several photos; the mesh stays printable."""
+    from dataclasses import replace
+
     from litho_sphere.sphere.config import photo_configs
     from litho_sphere.sphere.mapping import ThicknessField, prepare_field
+    from litho_sphere.sphere.mesh import build_mesh
 
     black = np.zeros((40, 80), dtype=np.float32)
     cfg = SphereConfig(lon_span=120, lat_max=30, lat_min=-30, edge_fade=4,
@@ -150,6 +153,13 @@ def test_edge_fade_white_vignette():
     deco, _ = prepare_field([black, black], cfgs, np.zeros((20, 20), np.float32))
     t, inside = deco.sample(np.full(2, np.pi / 2), np.radians([77, 90]))
     assert inside.all() and t[0] == pytest.approx(t[1])  # deco background flat
+    # Its own fade (deco_edge_fade): white at the room's edges, flat inside.
+    cfgs = [replace(c, deco_edge_fade=3) for c in cfgs]
+    deco, eff = prepare_field([black, black], cfgs, np.zeros((20, 20), np.float32))
+    t = deco(np.full(3, np.pi / 2), np.radians([75.01, 90, 104.99]))
+    assert t[0] == pytest.approx(lo, abs=1e-2) and t[2] == pytest.approx(lo, abs=1e-2)
+    assert t[1] > lo + 0.5
+    assert check_mesh(build_mesh(deco, eff)).printable
     assert check_mesh(build_sphere([black, black], cfgs)).printable
 
 

@@ -103,6 +103,8 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--deco-gamma", type=float, default=d.deco_gamma)
     g.add_argument("--deco-contrast", type=float, default=d.deco_contrast)
     g.add_argument("--deco-shadows", type=float, default=d.deco_shadows)
+    g.add_argument("--deco-edge-fade", type=float, default=d.deco_edge_fade,
+                   help="white vignette inside the edges of its room (mm, 0 = off)")
     g.add_argument("--deco-invert", action=argparse.BooleanOptionalAction,
                    default=d.deco_invert,
                    help="invert the decoration (white on black -> dark on light)")
@@ -145,6 +147,7 @@ def main(argv: list[str] | None = None) -> int:
             deco_contrast=args.deco_contrast,
             deco_shadows=args.deco_shadows,
             deco_invert=args.deco_invert,
+            deco_edge_fade=args.deco_edge_fade,
             resolution=args.resolution,
             smooth_resolution=args.smooth_resolution,
         )

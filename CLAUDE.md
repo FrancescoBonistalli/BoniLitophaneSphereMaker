@@ -75,10 +75,11 @@ Output format: binary **STL**.
   `ThicknessField._fade` = smoothstep of the distance on the ball to the
   nearest of the 4 edges (sides skipped when `wrap`), the photo's thickness
   blended towards `min_thickness` before the top-edge ramp; decoration rooms
-  get edge_fade = 0. GUI "Sfumatura bordi": "☆" (`_fade_star`,
-  `set_start_fade`, ui.json `edge_fade`, `load_start_fade`) = value at
-  startup, used as the field's default (main + slot editor, "Valori
-  predefiniti", "↺" "valore di apertura", missing preset key). Tests:
+  get `deco_edge_fade` instead (shared, "Decorazione" panel). GUI
+  "Sfumatura bordi" (both, `FADE_KEYS`): "☆" (`_fade_stars`,
+  `set_start_fade(key)`, ui.json key = field name, `load_start_fade(key)`)
+  = value at startup, used as the field's default (main + slot editor,
+  "Valori predefiniti", "↺" "valore di apertura", missing preset key). Tests:
   `test_edge_fade_white_vignette`, `test_edge_fade_start_value`.
 - Tone (`image.adjust_tone`): contrast, gamma, invert, then `shadows`
   (`adjust_shadows`: -100..100, > 0 lightens / < 0 darkens only tones darker

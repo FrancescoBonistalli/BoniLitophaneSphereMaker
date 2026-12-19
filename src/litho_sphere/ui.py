@@ -20,9 +20,9 @@ sector each, every photo with its own position / crop / tone settings
 snowflake) between the photos, scaled to the room they leave free, with its
 own size and tone (SphereConfig deco_*); Generate passes `--decoration FILE`.
 
-"Sfumatura bordi" (edge_fade, per photo): white vignette inside the photo's
-edges; "☆" next to it makes the shown value the one the window opens with
-(ui.json `edge_fade`, `load_start_fade`).
+"Sfumatura bordi" (edge_fade per photo, deco_edge_fade for the decoration):
+white vignette inside the edges; "☆" next to it makes the shown value the
+one the window opens with (ui.json, `load_start_fade`).
 
 `litho-ui --install-desktop` / `--uninstall-desktop`: applications-menu
 entry (desktop.py). Labels are in Italian (the user's language).
@@ -66,6 +66,7 @@ TOOLTIP_MS = 400  # pointer still on a symbol button this long: its name pops up
 TONE_KEYS = ("gamma", "contrast", "shadows", "invert")  # PHOTO_KEYS in the "Tono" box
 PRESETS_DIR = "presets"  # named settings, in the work folder
 PRESET_OPTIONS = ("use_cap", "flip", "keep_ball", "use_deco")  # GUI checkboxes saved with a preset
+FADE_KEYS = ("edge_fade", "deco_edge_fade")  # "Sfumatura bordi": ☆ = value at startup
 # Their names in the list of unsaved changes ("● modificate").
 DIRTY_OPTIONS = {"use_cap": "tappo", "flip": "capovolta",
                  "keep_ball": "tieni anche la palla senza tappo",
@@ -161,6 +162,12 @@ DECO_SPECS: list[Spec] = [
     Spec("deco_size", "Dimensione (%)", "Grandezza del disegno della decorazione (per "
          "esempio il fiocco), in % del cerchio più grande che entra tra le foto: 100 = "
          "tocca i bordi delle foto.", rng=(10, 100, 5)),
+    Spec("deco_edge_fade", "Sfumatura bordi (mm)", "Come la sfumatura della foto, per lo "
+         "spazio della decorazione: per questa larghezza, dentro i suoi 4 bordi, "
+         "decorazione e sfondo sfumano verso il bianco. Con la stessa sfumatura sulla "
+         "foto il passaggio foto → decorazione diventa una striscia chiara continua. "
+         "0 = spenta. ☆ = apri sempre il programma con il valore mostrato (★ = è già "
+         "quello di apertura).", rng=(0, 20, 0.5)),
     Spec("deco_contrast", "Contrasto", "Come il contrasto della foto, solo per la "
          "decorazione (sfondo compreso): < 1 avvicina disegno e sfondo al grigio medio.",
          rng=(0.1, 3, 0.05)),
@@ -695,7 +702,6 @@ def run_gui(workdir: Path) -> None:
             self._main_photo_widgets += [w for k in (*PHOTO_KEYS, "faces")
                                          for w in self.params[k].widgets]
             self._multi_page(nb, raw)
-            self._fade_star()
             page = ScrollFrame(nb)
             nb.add(page, text="Tappo luce")
             self.adv_pages.append(page)
@@ -709,6 +715,7 @@ def run_gui(workdir: Path) -> None:
             self.collapsed: set[str] = set(saved) if isinstance(saved, list) else set()
             self._deco_options(right, raw)
             self._cap_options(right)
+            self._fade_stars()
 
             # Generate.
             gen = self._panel(right, "gen", "Genera", padding=(0, 2, 0, 0))
@@ -1364,54 +1371,62 @@ def run_gui(workdir: Path) -> None:
             self._refresh_resets()
             self.update_adv_note()
 
-        def _fade_star(self) -> None:
-            """"☆" after the main "Sfumatura bordi" field: its value at startup
-            (ui.json) is the default of that field, of the photos' one and of
-            "Valori predefiniti" / "↺"."""
-            p = self.params["edge_fade"]
-            self.start_fade = load_start_fade()
-            for store in (self.params, self.slot_params):
-                store["edge_fade"].default = self.start_fade
-                store["edge_fade"].reset()
-            w = p.widgets[0]
-            star = ttk.Label(w.master, width=2, anchor="center", foreground="#c79100",
-                             cursor="hand2")
-            star.grid(row=w.grid_info()["row"], column=3, sticky="w")
-            star.bind("<Button-1>", lambda e: self.set_start_fade(), add="+")
-            self._tooltip(star, lambda: (
-                "Il programma si apre con questa sfumatura" if self._fade_is_start()
-                else "Apri sempre il programma con questa sfumatura"))
-            self.fade_star = star
-            self._main_photo_widgets.append(star)
-            p.var.trace_add("write", lambda *a: self._show_fade_star())
-            self._show_fade_star()
+        def _fade_stars(self) -> None:
+            """"☆" after the "Sfumatura bordi" fields (photo, decoration): the
+            value at startup (ui.json) is the default of that field (and of the
+            photos' one in "Più foto"), of "Valori predefiniti" and of "↺"."""
+            self.start_fade, self.fade_stars = {}, {}
+            for key in FADE_KEYS:
+                p = self.params[key]
+                self.start_fade[key] = load_start_fade(key)
+                for store in self._fade_stores(key):
+                    store[key].default = self.start_fade[key]
+                    store[key].reset()
+                w = p.widgets[0]
+                star = ttk.Label(w.master, width=2, anchor="center", foreground="#c79100",
+                                 cursor="hand2")
+                star.grid(row=w.grid_info()["row"], column=w.grid_info()["column"] + 2,
+                          sticky="w")
+                star.bind("<Button-1>", lambda e, k=key: self.set_start_fade(k), add="+")
+                self._tooltip(star, lambda k=key: (
+                    "Il programma si apre con questa sfumatura" if self._fade_is_start(k)
+                    else "Apri sempre il programma con questa sfumatura"))
+                self.fade_stars[key] = star
+                p.var.trace_add("write", lambda *a, k=key: self._show_fade_star(k))
+                self._show_fade_star(key)
+            self._main_photo_widgets.append(self.fade_stars["edge_fade"])
 
-        def _fade_is_start(self) -> bool:
-            return self._same(self.params["edge_fade"], self.start_fade)
+        def _fade_stores(self, key: str) -> list[dict[str, Param]]:
+            return [self.params, self.slot_params] if key in PHOTO_KEYS else [self.params]
 
-        def _show_fade_star(self) -> None:
-            self.fade_star.configure(text="★" if self._fade_is_start() else "☆")
+        def _fade_is_start(self, key: str) -> bool:
+            return self._same(self.params[key], self.start_fade[key])
 
-        def set_start_fade(self) -> None:
-            """The shown "Sfumatura bordi" becomes the value at startup."""
-            if "disabled" in self.fade_star.state():  # "Più foto" on
+        def _show_fade_star(self, key: str) -> None:
+            self.fade_stars[key].configure(text="★" if self._fade_is_start(key) else "☆")
+
+        def set_start_fade(self, key: str = "edge_fade") -> None:
+            """The shown "Sfumatura bordi" (photo or decoration) becomes the
+            value at startup."""
+            if "disabled" in self.fade_stars[key].state():  # "Più foto" on
                 return
             try:
-                v = float(self.params["edge_fade"].get())
-                SphereConfig(edge_fade=v)  # checked
+                v = float(self.params[key].get())
+                SphereConfig(**{key: v})  # checked
             except ValueError as e:
                 self.warn.set(str(e))
                 return
-            self.start_fade = v
-            save_ui_setting("edge_fade", v)
-            for store in (self.params, self.slot_params):
-                store["edge_fade"].default = v
-            self._show_fade_star()
+            self.start_fade[key] = v
+            save_ui_setting(key, v)
+            for store in self._fade_stores(key):
+                store[key].default = v
+            self._show_fade_star(key)
             self._refresh_resets()
 
         def _default_src(self, p: Param) -> str:
             """Where a field's default comes from (for its "↺")."""
-            if p.spec.name == "edge_fade" and self.start_fade != load_defaults()["edge_fade"]:
+            key = p.spec.name
+            if key in FADE_KEYS and self.start_fade[key] != load_defaults()[key]:
                 return "valore di apertura"
             return "valore predefinito"
 
@@ -2577,10 +2592,11 @@ def load_start_model() -> str:
     return key if isinstance(key, str) and key in CAP_MODELS else DEFAULT_CAP_MODEL
 
 
-def load_start_fade() -> float:
-    """"Sfumatura bordi" at startup (☆ next to it; none / invalid = the default)."""
-    default = load_defaults()["edge_fade"]
-    v = load_ui_setting("edge_fade", default)
+def load_start_fade(key: str = "edge_fade") -> float:
+    """A "Sfumatura bordi" at startup (FADE_KEYS; ☆ next to it; none /
+    invalid = the default)."""
+    default = load_defaults()[key]
+    v = load_ui_setting(key, default)
     if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= 50:
         return default
     return float(v)

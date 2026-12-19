@@ -164,6 +164,10 @@ class SphereConfig:
     deco_shadows: float = _D["deco_shadows"]
     """Like shadows, for the decoration only."""
 
+    deco_edge_fade: float = _D["deco_edge_fade"]
+    """Like edge_fade, for the decoration: white vignette inside the four
+    edges of the room between the photos (mm, 0 = off)."""
+
     deco_invert: bool = _D["deco_invert"]
     """Like invert, for the decoration only. On by default: the standard
     pictures are white on black, and dark (raised) on light reads best."""
@@ -233,6 +237,8 @@ class SphereConfig:
             raise ValueError("deco_size must be in (0, 100]")
         if self.deco_gamma <= 0 or self.deco_contrast <= 0:
             raise ValueError("deco_gamma and deco_contrast must be > 0")
+        if not 0.0 <= self.deco_edge_fade <= 50.0:
+            raise ValueError("deco_edge_fade must be in [0, 50] mm")
         if not -100.0 <= self.deco_shadows <= 100.0:
             raise ValueError("deco_shadows must be in [-100, 100]")
 

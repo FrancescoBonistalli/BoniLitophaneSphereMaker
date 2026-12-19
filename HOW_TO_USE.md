@@ -242,11 +242,15 @@ Its tone is its own: `--deco-contrast` (default 0.4), `--deco-gamma`,
 `--deco-shadows` and `--deco-invert` (on by default; `--no-deco-invert`
 turns it off). The defaults give the snowflake dark and raised on a light
 background. The photo's tone options don't touch it.
+`--deco-edge-fade 4` fades its room to white over 4 mm inside its four edges,
+like `--edge-fade` does for the photo (with both, the photo and the decoration
+meet in a continuous light strip).
 
 In the app: the **Decorazione** panel under the tabs. Tick *Decorazione tra le
 foto*, pick the picture (the `decorations/` ones first, then your photos);
 while it is ticked the panel shows *Dimensione* and the decoration's own
-*Contrasto*, *Gamma*, *Ombre*, *Negativo*. The preview shows it at once
+*Sfumatura bordi* (☆ = value the app opens with), *Contrasto*, *Gamma*,
+*Ombre*, *Negativo*. The preview shows it at once
 (turn the view by 90° to see it from the front); if the photo fills its face
 a warning says there is no room. Presets save the choice and the settings.
 

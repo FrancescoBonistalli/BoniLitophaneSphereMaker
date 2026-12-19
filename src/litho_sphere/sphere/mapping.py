@@ -343,7 +343,8 @@ class DecoratedField:
             # copies); several photos: each room on its own (faces = 1).
             c = replace(self.cfg, faces=1 if multi else self.cfg.faces, lon_center=lon_c,
                         lon_span=width, lat_min=lat_min, lat_max=lat_max, fit="stretch",
-                        zoom=1.0, pan_x=0.0, pan_y=0.0, edge_fade=0.0)
+                        zoom=1.0, pan_x=0.0, pan_y=0.0,
+                        edge_fade=self.cfg.deco_edge_fade)
             canvas = decoration_canvas(decoration, width, lat_min, lat_max, self.cfg)
             self.fields.append(ThicknessField(canvas, c, wrap=False))
 

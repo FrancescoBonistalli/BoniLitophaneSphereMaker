@@ -763,20 +763,28 @@ def test_edge_fade_start_value(tmp_path, monkeypatch):
     def mainloop(self, n=0):
         app, seen = self.app, {}
         p = app.params["edge_fade"]
-        seen["start"] = (p.get(), app.fade_star["text"], app.slot_params["edge_fade"].get())
+        dp, stars = app.params["deco_edge_fade"], app.fade_stars
+        seen["start"] = (p.get(), stars["edge_fade"]["text"],
+                         app.slot_params["edge_fade"].get(), dp.get(),
+                         stars["deco_edge_fade"]["text"])
         if len(runs) == 0:
             p.var.set("3")
-            seen["changed"] = (app.fade_star["text"], app._reset_text(p))
+            seen["changed"] = (stars["edge_fade"]["text"], app._reset_text(p))
             app.set_start_fade()
-            seen["chosen"] = (app.fade_star["text"], app._reset_text(p))
+            seen["chosen"] = (stars["edge_fade"]["text"], app._reset_text(p))
+            dp.var.set("2")
+            app.set_start_fade("deco_edge_fade")
+            seen["deco_chosen"] = stars["deco_edge_fade"]["text"]
             jobs = ui.build_jobs(Path("a.png"), "a", app.sphere_values(), None, False,
-                                 tmp_path)
+                                 tmp_path, decoration=Path("d.png"))
             seen["argv"] = jobs[0].argv
         elif len(runs) == 1:
             p.var.set("1")
             seen["reset_text"] = app._reset_text(p)
             app.reset()
             seen["reset"] = p.get()
+            dp.var.set("1")
+            seen["deco_reset_text"] = app._reset_text(dp)
         runs.append(seen)
         self.destroy()
 
@@ -787,21 +795,26 @@ def test_edge_fade_start_value(tmp_path, monkeypatch):
     except tk.TclError as e:
         pytest.skip(f"no usable display: {e}")
     first = runs[0]
-    assert first["start"] == (0.0, "★", 0.0)
+    assert first["start"] == (0.0, "★", 0.0, 0.0, "★")
     star, text = first["changed"]
     assert star == "☆" and "valore predefinito" in text
     assert first["chosen"] == ("★", "")
-    i = first["argv"].index("--edge-fade")
-    assert first["argv"][i + 1] == "3"
+    assert first["deco_chosen"] == "★"
+    for opt, v in (("--edge-fade", "3"), ("--deco-edge-fade", "2")):
+        assert first["argv"][first["argv"].index(opt) + 1] == v
     assert ui.load_ui_setting("edge_fade", None) == 3.0
+    assert ui.load_ui_setting("deco_edge_fade", None) == 2.0
     ui.run_gui(tmp_path)
     second = runs[1]
-    assert second["start"] == (3.0, "★", 3.0)
+    assert second["start"] == (3.0, "★", 3.0, 2.0, "★")
+    assert "2" in second["deco_reset_text"] and "apertura" in second["deco_reset_text"]
     assert "3" in second["reset_text"] and "valore di apertura" in second["reset_text"]
     assert second["reset"] == 3.0
     for bad in (-2, "x", True, 99):
         ui.save_ui_setting("edge_fade", bad)
         assert ui.load_start_fade() == 0.0
+    ui.save_ui_setting("deco_edge_fade", "x")
+    assert ui.load_start_fade("deco_edge_fade") == 0.0
 
 
 def test_cap_readout(tmp_path, monkeypatch):

@@ -44,6 +44,7 @@ deco_size     = 90.0   # size of the decoration's drawing, % of the largest circ
 deco_gamma    = 1.0    # tone of the decoration, like gamma
 deco_contrast = 0.4    # like contrast; < 1 = background and drawing closer to mid-grey
 deco_shadows  = 0.0    # like shadows (%, -100..100, 0 = off)
+deco_edge_fade = 0.0   # like edge_fade, inside the edges of the decoration's room (mm, 0 = off)
 deco_invert   = true   # like invert; true: the white snowflake on black comes out dark (raised) on a light background
 
 [mesh]
