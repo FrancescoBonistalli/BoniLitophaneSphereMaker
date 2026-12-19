@@ -27,8 +27,10 @@ light-housing models (*Lucina a batteria, coperchio a vite* and *Pila CR123A e
 LED (luce di Batte), coperchio interruttore*, see below);
 every model fits every ball and has its own measurements, shown under the
 list after a picture of the model (a section with the default measurements:
-ball, cap, light housing, the light, the lid lifted). The chosen model is
-saved with the settings. Click the **☆** next to the list to open the app
+ball, cap, light housing, the light, the lid lifted). The measurements are
+grouped in sections (*Taglio*, *Pila e LED*, …) that start folded: click a
+title to show / hide its fields (**↺** after a folded title = something in it
+differs). The chosen model is saved with the settings. Click the **☆** next to the list to open the app
 always with the model shown (**★** = the startup one).
 Uninstall: `./install.sh --uninstall`.
 

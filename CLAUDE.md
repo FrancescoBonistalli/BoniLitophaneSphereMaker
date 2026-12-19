@@ -204,6 +204,9 @@ Symbol-only buttons get a hover name with `_tooltip` (floating, same popup).
 "Tappo luce" tab (`_cap_page`): "Modello" list of the cap models (combobox of
 titles, `cap_model()` / `set_cap_model(key)`), then the selected model's
 parameters: one frame + Param store per model (`cap_frames`, `cap_stores`),
+its toml sections folded at start (`_section(foldable=True)`: click the title,
+"↺" after a folded title = a field differs; `cap_folds[model, title]` —
+`test_cap_sections_fold`),
 `cap_params` = the selected one's (`_show_cap_model`), the others keep their
 values; presets: [cap] `model = KEY` + that model's parameters (no model =
 default, an unknown one = ignored, listed); a model other than the startup

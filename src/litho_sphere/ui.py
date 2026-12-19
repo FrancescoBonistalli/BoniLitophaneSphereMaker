@@ -441,6 +441,7 @@ def run_gui(workdir: Path) -> None:
             # fields' "↺" go back to its values (else to the defaults).
             self.active_preset: dict | None = None
             self._resets: list[tuple[ttk.Label, Callable[[], str]]] = []
+            self._section_heads: list[Callable[[], None]] = []  # foldable sections' titles
             self._info_anchor = None
             # The wheel only scrolls: Tk's own bindings that change a number
             # (spinbox), a drop-down choice (combobox) or the tab (notebook) are
@@ -1181,13 +1182,15 @@ def run_gui(workdir: Path) -> None:
             self.cap_stores: dict[str, dict[str, Param]] = {}
             self.cap_frames: dict[str, ttk.Frame] = {}
             self.cap_readouts: dict[tuple[str, str], ttk.Label] = {}  # (model, param)
+            self.cap_folds: dict[tuple[str, str], Callable] = {}  # (model, section title)
             for key, m in CAP_MODELS.items():
                 frame, store, d = ttk.Frame(parent), {}, m.defaults()
                 for title, names in m.sections():
                     specs = [Spec(n, *m.labels[n], rng=m.ranges.get(n, (0, 60, 0.1)))
                              for n in names]
-                    self._section(frame, title, specs, d, store,
-                                  lambda p, k=key: self._cap_ref(k, p))
+                    self.cap_folds[key, title] = self._section(
+                        frame, title, specs, d, store,
+                        lambda p, k=key: self._cap_ref(k, p), foldable=True)
                 self.cap_stores[key], self.cap_frames[key] = store, frame
                 self._cap_readouts(m, store)
             self.cap_model_var.trace_add("write", lambda *a: self._show_cap_model())
@@ -1422,11 +1425,47 @@ def run_gui(workdir: Path) -> None:
                 f()
 
         def _section(self, parent, title: str, specs: list[Spec], defaults: dict,
-                     store: dict[str, Param], ref: Callable) -> None:
+                     store: dict[str, Param], ref: Callable,
+                     foldable: bool = False) -> Callable[[], None] | None:
             """A box of parameters: label, field, "↺" (back to `ref(p)`
-            = (value, where it comes from), None = nothing to go back to), slider, ⓘ."""
-            box = ttk.LabelFrame(parent, text=title, padding=(6, 2))
-            box.pack(fill="x", padx=6, pady=4)
+            = (value, where it comes from), None = nothing to go back to), slider, ⓘ.
+            `foldable`: a click on the title shows / hides the fields (starts
+            hidden; "↺" after the title = a hidden field differs). Returns the
+            function that shows / hides them (None if not foldable)."""
+            frame = ttk.LabelFrame(parent, text=title, padding=(6, 2))
+            frame.pack(fill="x", padx=6, pady=4)
+            box = frame
+            if foldable:
+                box = ttk.Frame(frame)
+                # Folded, this keeps the frame tall enough for its title (an
+                # empty LabelFrame shrinks to a line and clips it).
+                shut_pad = ttk.Frame(frame, height=1)
+                shut_pad.pack(fill="x")
+                params: list[Param] = []
+                head = ttk.Label(frame, cursor="hand2")
+                frame.configure(labelwidget=head)
+
+                def show_head() -> None:
+                    shut = not box.winfo_manager()
+                    changed = shut and any(p.reset_text() for p in params)
+                    head.configure(text=f"{'▸' if shut else '▾'} {title}"
+                                   + ("  ↺" if changed else ""))
+
+                def fold(_e=None) -> None:
+                    if box.winfo_manager():
+                        box.pack_forget()
+                        shut_pad.pack(fill="x")
+                    else:
+                        shut_pad.pack_forget()
+                        box.pack(fill="x")
+                    show_head()
+
+                head.bind("<Button-1>", fold, add="+")
+                self._tooltip(head, lambda: (
+                    f"Nascondi «{title}»" if box.winfo_manager() else
+                    f"Mostra «{title}»" + ("; ↺ = qualche misura è cambiata"
+                                           if any(p.reset_text() for p in params) else "")))
+                self._section_heads.append(show_head)
             box.columnconfigure(3, weight=1)
             for i, s in enumerate(specs):
                 p = Param(s, defaults[s.name])
@@ -1457,6 +1496,13 @@ def run_gui(workdir: Path) -> None:
                 p.var.trace_add("write", lambda *a, p=p: (
                     self.schedule_preview(), self.update_adv_note(),
                     self._show_reset(p.reset_w, p.reset_text)))
+                if foldable:
+                    params.append(p)
+                    p.var.trace_add("write", lambda *a: show_head())
+            if foldable:
+                show_head()
+                return fold
+            return None
 
         # ------------------------------------------------------------ "↺" per field
         def _reset_button(self, parent, text: Callable[[], str],
@@ -1480,6 +1526,8 @@ def run_gui(workdir: Path) -> None:
             if getattr(self, "_built", False):
                 for w, text in self._resets:
                     self._show_reset(w, text)
+                for show_head in self._section_heads:
+                    show_head()
 
         def _preset_src(self) -> str:
             return f"come nelle impostazioni «{self.active_preset['name']}»"

@@ -588,6 +588,53 @@ def test_cap_readout(tmp_path, monkeypatch):
                              for h in ("8.70", "10.70", "7.70", None, "9.70")]
 
 
+def test_cap_sections_fold(tmp_path, monkeypatch):
+    """"Tappo luce" tab: every model's sections start folded (title only);
+    a click on the title shows / hides the fields; folded, "↺" after the
+    title says a field inside differs."""
+    tk = pytest.importorskip("tkinter")
+
+    from litho_sphere import ui
+    from litho_sphere.caps.models import CAP_MODELS
+
+    seen = {}
+
+    def mainloop(self, n=0):
+        app = self.app
+        heads = {}
+        for key, m in CAP_MODELS.items():
+            for title, names in m.sections():
+                field_box = app.cap_stores[key][names[0]].widgets[0].master
+                head = self.nametowidget(field_box.master.cget("labelwidget"))
+                heads[key, title] = (field_box, head)
+        seen["start"] = {k: (bool(b.winfo_manager()), h.cget("text"))
+                         for k, (b, h) in heads.items()}
+        app.set_cap_model("cr123a")
+        box, head = heads["cr123a", "Filetto"]
+        texts = []
+        head.event_generate("<Button-1>")
+        texts.append((bool(box.winfo_manager()), head.cget("text")))
+        app.cap_params["thread_turns"].var.set("4")
+        texts.append(head.cget("text"))
+        app.cap_folds["cr123a", "Filetto"]()
+        texts.append((bool(box.winfo_manager()), head.cget("text")))
+        app.cap_params["thread_turns"].var.set("3")
+        texts.append(head.cget("text"))
+        seen["texts"] = texts
+        self.destroy()
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setattr(tk.Tk, "mainloop", mainloop)
+    try:
+        ui.run_gui(tmp_path)
+    except tk.TclError as e:
+        pytest.skip(f"no usable display: {e}")
+    assert len(seen["start"]) == sum(len(m.sections()) for m in CAP_MODELS.values())
+    assert all(v == (False, f"▸ {t}") for (_, t), v in seen["start"].items())
+    assert seen["texts"] == [(True, "▾ Filetto"), "▾ Filetto", (False, "▸ Filetto  ↺"),
+                             "▸ Filetto"]
+
+
 def test_info_popups(tmp_path, monkeypatch):
     """Explanations: each parameter has an "ⓘ" that opens a floating popup
     (click again, click elsewhere or Esc closes it)."""
