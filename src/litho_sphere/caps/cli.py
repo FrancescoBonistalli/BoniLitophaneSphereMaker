@@ -52,7 +52,10 @@ def _add_params(p: argparse.ArgumentParser, model: CapModel, names: list[str],
     g = p.add_argument_group(title)
     helps, d = model.help(), model.defaults()
     for n in names:
-        g.add_argument(_opt(n), type=float, default=d[n], help=helps.get(n))
+        if n in model.choices:
+            g.add_argument(_opt(n), choices=model.choices[n], default=d[n], help=helps.get(n))
+        else:
+            g.add_argument(_opt(n), type=float, default=d[n], help=helps.get(n))
 
 
 def _config(model: CapModel, args: argparse.Namespace):

@@ -40,6 +40,7 @@ import manifold3d as mf
 import numpy as np
 import trimesh
 
+from litho_sphere.caps.cr123a import decoration
 from litho_sphere.caps.screw_lid.light_cap import (
     _SEGMENTS,
     _helical,
@@ -108,10 +109,15 @@ class BatteryCapConfig:
     hook_width: float = _D["hook_width"]
     hook_height: float = _D["hook_height"]
     lid_fillet: float = _D["lid_fillet"]
+    lid_pattern: str = _D["lid_pattern"]
 
     def __post_init__(self) -> None:
+        if self.lid_pattern not in decoration.PATTERNS:
+            raise ValueError(f"lid_pattern must be one of: {', '.join(decoration.PATTERNS)}")
         for f in fields(self):
             v = getattr(self, f.name)
+            if isinstance(v, str):
+                continue
             if v < 0 or (v == 0 and f.name not in ("lid_fillet", "led_offset",
                                                      "strip_thickness", "mouth_chamfer")):
                 raise ValueError(f"{f.name} must be > 0")
@@ -159,6 +165,11 @@ class BatteryCapConfig:
         return self.cap_height - self.axial_clearance + self.lid_head
 
     @property
+    def wall_height(self) -> float:
+        """Lid's straight outer wall, rim to fillet (the decoration's height)."""
+        return self.lid_height - self.lid_fillet
+
+    @property
     def bore_radius(self) -> float:
         """Battery bore: battery + clearance per side + strip."""
         return (self.battery_diameter + 2 * self.battery_clearance + self.strip_thickness) / 2
@@ -170,7 +181,7 @@ if _missing:
 
 # Parameters that shape only the lid (litho-lid), and those shared by lid and cap.
 LID_ONLY = ("lid_head", "dome_diameter", "dome_height", "hook_rod_diameter", "hook_width",
-            "hook_height", "lid_fillet")
+            "hook_height", "lid_fillet", "lid_pattern")
 LID_SHARED = ("cut_diameter", "thread_turns", "thread_pitch", "thread_depth", "thread_root",
               "thread_tip", "thread_clearance", "lid_wall", "axial_clearance",
               "battery_top_gap", "battery_diameter", "battery_clearance", "strip_thickness")
@@ -312,12 +323,7 @@ def _hook(cfg: BatteryCapConfig, lid_top: float) -> mf.Manifold:
     head), not a union of sphere hulls: those overlap on the same sphere
     surfaces and leave slivers that break the lid's mesh."""
     rr = cfg.hook_rod_diameter / 2
-    xa = cfg.hook_width / 2 + rr  # legs' axis
-    knee = lid_top + cfg.hook_height - xa - rr  # end of the straight legs
-    foot = lid_top - 0.5  # rod ends inside the head
-    a = np.linspace(math.pi, 0, 49)  # half circle, from the -x leg over to the +x one
-    path = np.vstack([[-xa, foot], np.column_stack([xa * np.cos(a), knee + xa * np.sin(a)]),
-                      [xa, foot]])
+    path, a = hook_path(cfg, lid_top)
     tangent = np.vstack([[0, 1], np.column_stack([np.sin(a), -np.cos(a)]), [0, -1]])
     normal = np.column_stack([tangent[:, 1], -tangent[:, 0]])  # in the plane
     t = np.linspace(0, 2 * math.pi, 48, endpoint=False)
@@ -345,7 +351,7 @@ def _hook(cfg: BatteryCapConfig, lid_top: float) -> mf.Manifold:
             tri_verts=np.ascontiguousarray(faces[:, ::-1], dtype=np.uint32)))
     if rod.status() != mf.Error.NoError:
         raise RuntimeError(f"hook rod: {rod.status().name}")
-    rb = xa + rr + HOOK_BASE_MARGIN
+    rb = hook_base_radius(cfg)
     u = np.linspace(0, 1, 9)  # low dome: r = rb * sqrt(1 - 0.75 u^2), like Batte's button
     prof = ([(0.0, lid_top - 0.3), (rb, lid_top - 0.3)]
             + [(rb * math.sqrt(1 - 0.75 * x * x), lid_top + HOOK_BASE * x) for x in u]
@@ -354,21 +360,99 @@ def _hook(cfg: BatteryCapConfig, lid_top: float) -> mf.Manifold:
     return rod + base
 
 
+def hook_path(cfg: BatteryCapConfig, lid_top: float) -> tuple[np.ndarray, np.ndarray]:
+    """Axis of the hook's rod, (x, z) in the y = 0 plane: up the -x leg (from
+    inside the head), over the half circle, down the +x leg; and the half
+    circle's angles (pi -> 0)."""
+    rr = cfg.hook_rod_diameter / 2
+    xa = cfg.hook_width / 2 + rr  # legs' axis
+    knee = lid_top + cfg.hook_height - xa - rr  # end of the straight legs
+    foot = lid_top - 0.5  # rod ends inside the head
+    a = np.linspace(math.pi, 0, 49)  # half circle, from the -x leg over to the +x one
+    path = np.vstack([[-xa, foot], np.column_stack([xa * np.cos(a), knee + xa * np.sin(a)]),
+                      [xa, foot]])
+    return path, a
+
+
+def hook_base_radius(cfg: BatteryCapConfig) -> float:
+    """Radius of the hook's round base (z = lid top .. + HOOK_BASE)."""
+    return cfg.hook_width / 2 + cfg.hook_rod_diameter + HOOK_BASE_MARGIN
+
+
+def _fillet(cfg: BatteryCapConfig, lid_top: float) -> list[tuple[float, float]]:
+    """(r, z) of the fillet on the head's outer top edge, after its start."""
+    rl, f = cfg.cut_diameter / 2, cfg.lid_fillet
+    a = np.radians(np.linspace(0, 90, 16))
+    return [(rl - f + f * np.cos(t), lid_top - f + f * np.sin(t)) for t in a[1:]] if f > 0 else []
+
+
+def outline(cfg: BatteryCapConfig, z: np.ndarray) -> np.ndarray:
+    """Outer radius of the plain lid (no decoration, no hook) at z mm above
+    the rim; 0 above the top."""
+    rl, f, c, top = cfg.cut_diameter / 2, cfg.lid_fillet, BED_CHAMFER, cfg.lid_height
+    z = np.asarray(z, float)
+    r = rl - np.maximum(c - z, 0)
+    dz = np.maximum(z - (top - f), 0)
+    r = np.where(dz > 0, rl - f + np.sqrt(np.maximum(f * f - dz * dz, 0)), r)
+    return np.where((z < 0) | (z > top), 0.0, r)
+
+
+def _decorated(cfg: BatteryCapConfig, skirt_z: float, lid_top: float) -> mf.Manifold:
+    """The lid's outer solid (as the revolved profile of _lid) with the
+    `lid_pattern` relief on its straight wall: rings of vertices, rim to
+    fillet, closed by a centre vertex at the bottom and at the top."""
+    rl, c = cfg.cut_diameter / 2, BED_CHAMFER
+    lay = decoration.Layout(rl, cfg.wall_height)
+    per = math.ceil(2 * math.pi * rl / lay.lilies / 0.11)  # ~0.11 mm around
+    zs = np.union1d(np.linspace(0, cfg.wall_height, math.ceil(cfg.wall_height / 0.06) + 1), [c])
+    h = lay.grid(per, zs)
+    naz = h.shape[1]
+    az = np.arange(naz) * (2 * math.pi / naz)
+    rr = rl + h - np.maximum(c - zs, 0)[:, None]
+    fil = _fillet(cfg, lid_top)
+    if fil:
+        rr = np.vstack([rr, np.repeat([[r] for r, _ in fil], naz, axis=1)])
+        zs = np.concatenate([zs, [z - skirt_z for _, z in fil]])
+    k = len(zs)
+    rings = np.stack([rr * np.cos(az), rr * np.sin(az),
+                      np.broadcast_to((zs + skirt_z)[:, None], rr.shape)], -1)
+    verts = np.vstack([rings.reshape(-1, 3), [[0, 0, skirt_z], [0, 0, lid_top]]])
+    idx = np.arange(k * naz).reshape(k, naz)
+    a, b = idx[:-1], np.roll(idx[:-1], -1, 1)
+    cc, d = idx[1:], np.roll(idx[1:], -1, 1)
+    c0, c1 = k * naz, k * naz + 1
+    faces = np.vstack([np.stack([a, b, d], -1).reshape(-1, 3),
+                       np.stack([a, d, cc], -1).reshape(-1, 3),
+                       np.stack([np.full(naz, c0), np.roll(idx[0], -1), idx[0]], -1),
+                       np.stack([np.full(naz, c1), idx[-1], np.roll(idx[-1], -1)], -1)])
+    v = np.ascontiguousarray(verts, dtype=np.float64)
+    solid = mf.Manifold(mf.Mesh64(vert_properties=v,
+                                  tri_verts=np.ascontiguousarray(faces, dtype=np.uint32)))
+    if solid.volume() < 0 or solid.status() != mf.Error.NoError:
+        solid = mf.Manifold(mf.Mesh64(
+            vert_properties=v, tri_verts=np.ascontiguousarray(faces[:, ::-1], dtype=np.uint32)))
+    if solid.status() != mf.Error.NoError or solid.is_empty():
+        raise RuntimeError(f"decorated lid: {solid.status().name}")
+    return solid
+
+
 def _lid(cfg: BatteryCapConfig, cut_z: float) -> mf.Manifold:
     """The lid screwed on a cap cut at cut_z: revolved solid head + skirt
-    (outer top edge filleted, rim chamfered) minus the threaded bore (ridges
-    half a pitch from the cap's), + the dome under the ceiling, + the hook on
-    top. Its shape does not depend on the ball."""
+    (outer top edge filleted, rim chamfered; with `lid_pattern` the
+    decoration on that wall) minus the threaded bore (ridges half a pitch
+    from the cap's), + the dome under the ceiling, + the hook on top. Its
+    shape does not depend on the ball."""
     top_z = cut_z + cfg.cap_height
     skirt_z = cut_z + cfg.axial_clearance
     lid_top = top_z + cfg.lid_head
     rl, f = cfg.cut_diameter / 2, cfg.lid_fillet
     c = BED_CHAMFER
-    prof = [(0.0, skirt_z), (rl - c, skirt_z), (rl, skirt_z + c), (rl, lid_top - f)]
-    a = np.radians(np.linspace(0, 90, 16))
-    prof += [(rl - f + f * np.cos(t), lid_top - f + f * np.sin(t)) for t in a[1:]] if f > 0 else []
-    prof += [(0.0, lid_top)]
-    solid = mf.Manifold.revolve(mf.CrossSection([np.array(prof, dtype=float)]), _SEGMENTS)
+    if cfg.lid_pattern == "none":
+        prof = [(0.0, skirt_z), (rl - c, skirt_z), (rl, skirt_z + c), (rl, lid_top - f)]
+        prof += _fillet(cfg, lid_top) + [(0.0, lid_top)]
+        solid = mf.Manifold.revolve(mf.CrossSection([np.array(prof, dtype=float)]), _SEGMENTS)
+    else:
+        solid = _decorated(cfg, skirt_z, lid_top)
     bore = _helical(lambda u: rl - cfg.lid_wall - _ridge(u, cfg),
                     skirt_z - 1, top_z, cut_z - cfg.thread_pitch / 2, cfg.thread_pitch)
     rd = cfg.dome_diameter / 2

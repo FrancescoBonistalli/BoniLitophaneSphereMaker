@@ -24,6 +24,7 @@ import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass, field, fields
 from importlib.resources.abc import Traversable
+from itertools import pairwise
 from typing import Any
 
 import manifold3d as mf
@@ -31,7 +32,7 @@ import numpy as np
 import trimesh
 from PIL import Image, ImageDraw, ImageFont
 
-from litho_sphere.caps.cr123a import battery_cap
+from litho_sphere.caps.cr123a import battery_cap, decoration
 from litho_sphere.caps.screw_lid import light_cap
 from litho_sphere.sphere.config import load_defaults, toml_comments
 
@@ -92,6 +93,13 @@ class CapModel:
     # Read-only text shown next to a parameter's field, from the current
     # parameters (config instance; None = some value is not valid).
     readouts: dict[str, Callable[[Any], str]] = field(default_factory=dict)
+    # Text parameters: their allowed values (GUI list, CLI choices).
+    choices: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    # Picture of the current parameters under a parameter's section:
+    # (config instance or None if some value is not valid, width, height,
+    # background RGB) -> image.
+    pictures: dict[str, Callable[[Any, int, int, tuple], Image.Image]] = field(
+        default_factory=dict)
 
     def help(self) -> dict[str, str]:
         """CLI help of each parameter (inline comments of the toml)."""
@@ -458,13 +466,121 @@ def _battery_picture(width: int, height: int, background: tuple) -> Image.Image:
                            "sezione, coperchio sollevato, misure predefinite")
 
 
+def _battery_lid_side(cfg: battery_cap.BatteryCapConfig | None, width: int, height: int,
+                      background: tuple) -> Image.Image:
+    """The lid alone seen from the side (upright, hook up, no perspective),
+    with its decoration (lid_pattern), lit from the upper left. Drawn per
+    pixel at 2x and shrunk: wall + head + hook base are a solid of
+    revolution (outline + relief, sampled from a relief texture), the hook a
+    round rod along its axis; a depth buffer keeps the nearest."""
+    img = Image.new("RGB", (width, height), background)
+    if cfg is None:
+        return img
+    ss = 2
+    w, h = width * ss, height * ss
+    size = max(11, round(height / 14))
+    try:
+        font = ImageFont.load_default(size=size * ss)
+    except TypeError:  # Pillow < 10.1
+        font = ImageFont.load_default()
+    strip = (size + 8) * ss
+    rl, lid_h = cfg.cut_diameter / 2, cfg.lid_height
+    rb = battery_cap.hook_base_radius(cfg)
+    top = lid_h + cfg.hook_height
+    margin = 1.0
+    k = min(w / (2 * (rl + 1) + 2 * margin), (h - strip) / (top + 2 * margin))
+    xs = (np.arange(w) + 0.5 - w / 2) / k
+    pad = (h - strip - k * (top + 2 * margin)) / 2 / k  # spare room above and below (mm)
+    zs = top + margin + pad - (np.arange(h - strip) + 0.5) / k
+    x, z = np.meshgrid(xs, zs)
+    depth = np.full(x.shape, -np.inf)
+    normal = np.zeros((*x.shape, 3))
+    # Solid of revolution: lid outline, then the hook's round base on top.
+    t = np.clip((zs - lid_h) / battery_cap.HOOK_BASE, 0, 1)
+    r_row = np.where(zs <= lid_h, battery_cap.outline(cfg, zs),
+                     np.where(zs <= lid_h + battery_cap.HOOK_BASE,
+                              rb * np.sqrt(1 - 0.75 * t * t), 0.0))
+    r = np.broadcast_to(r_row[:, None], x.shape)
+    inside = np.abs(x) < r
+    phi = np.arcsin(np.clip(x / np.where(r > 0, r, 1), -1, 1))
+    dr_dz = np.gradient(r_row, zs)[:, None] * np.ones_like(x)
+    dh_du = np.zeros_like(x)
+    if cfg.lid_pattern != "none":
+        lay = decoration.Layout(rl, cfg.wall_height)
+        per = 48
+        tz = np.linspace(0, cfg.wall_height, max(2, round(cfg.wall_height * 12)))
+        tex = lay.grid(per, tz)
+        naz = tex.shape[1]
+        g_u = np.gradient(tex, axis=1) / (2 * math.pi * rl / naz)
+        g_z = np.gradient(tex, tz, axis=0)
+        on = inside & (z >= 0) & (z <= cfg.wall_height)
+        fi = (phi[on] % (2 * math.pi)) / (2 * math.pi) * naz
+        fz = np.clip(z[on] / cfg.wall_height * (len(tz) - 1), 0, len(tz) - 1.001)
+        i0, j0 = fz.astype(int), np.floor(fi).astype(int)
+        a, b = fz - i0, fi - j0
+        j1 = (j0 + 1) % naz
+        j0 %= naz
+
+        def sample(m):
+            return ((1 - a) * ((1 - b) * m[i0, j0] + b * m[i0, j1])
+                    + a * ((1 - b) * m[i0 + 1, j0] + b * m[i0 + 1, j1]))
+
+        dh_du[on] = sample(g_u)
+        dr_dz[on] += sample(g_z)
+    cp, sp = np.cos(phi), np.sin(phi)
+    # outward normal ~ e_r - dh/du e_phi - dr/dz e_z (view: x right, y to the viewer, z up)
+    n = np.stack([sp - dh_du * cp, cp + dh_du * sp, -dr_dz], -1)
+    depth[inside] = (r * cp)[inside]
+    normal[inside] = n[inside]
+    # Hook rod: distance from its axis.
+    path, _ = battery_cap.hook_path(cfg, lid_h)
+    rr = cfg.hook_rod_diameter / 2
+    box = ((x > path[:, 0].min() - rr) & (x < path[:, 0].max() + rr)
+           & (z > lid_h) & (z < top + rr))
+    px, pz = x[box], z[box]
+    best = np.full(px.shape, np.inf)
+    cx, cz = np.zeros_like(px), np.zeros_like(pz)
+    for (ax, az), (bx, bz) in pairwise(path):
+        ux, uz = bx - ax, bz - az
+        tt = np.clip(((px - ax) * ux + (pz - az) * uz) / (ux * ux + uz * uz), 0, 1)
+        qx, qz = ax + tt * ux, az + tt * uz
+        d = np.hypot(px - qx, pz - qz)
+        closer = d < best
+        best, cx, cz = np.where(closer, d, best), np.where(closer, qx, cx), np.where(closer, qz, cz)
+    rod = best < rr
+    dy = np.sqrt(np.maximum(rr * rr - best * best, 0))
+    sub_depth, sub_n = depth[box], normal[box]
+    front = rod & (dy > sub_depth)
+    sub_depth[front] = dy[front]
+    sub_n[front] = np.stack([px - cx, dy, pz - cz], -1)[front]
+    depth[box], normal[box] = sub_depth, sub_n
+    # Light.
+    drawn = np.isfinite(depth)
+    nn = normal / np.maximum(np.linalg.norm(normal, axis=-1, keepdims=True), 1e-9)
+    light = np.array([-0.45, 0.75, 0.5])
+    light /= np.linalg.norm(light)
+    diff = np.clip(nn @ light, 0, 1)
+    half = light + np.array([0, 1.0, 0])
+    spec = np.clip(nn @ (half / np.linalg.norm(half)), 0, 1) ** 30
+    col = (np.array(LID, float) * (0.35 + 0.65 * diff)[..., None]
+           + 70 * spec[..., None])
+    rgb = np.empty((h, w, 3))
+    rgb[:] = background
+    rgb[: h - strip][drawn] = col[drawn]
+    big = Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8))
+    ImageDraw.Draw(big).text(
+        (6 * ss, h - 5 * ss), "coperchio di lato, misure attuali", fill=(150, 152, 160), font=font, anchor="ld")
+    return big.resize((width, height), Image.LANCZOS)
+
+
 def _battery_lid(cfg: battery_cap.BatteryCapConfig) -> LidResult:
     lid, battery_mm3 = battery_cap.make_lid(cfg)
     gap = cfg.battery_top_gap - cfg.dome_height
+    deco = "" if cfg.lid_pattern == "none" else f", decoration {cfg.lid_pattern}"
     return LidResult(lid, {"lid/battery": battery_mm3}, [
         (f"diameter {cfg.cut_diameter:g}, dome {cfg.dome_diameter:g} x {cfg.dome_height:g} "
          f"({gap:.2f} mm above the battery when tight), hook {cfg.hook_width:g} mm wide, "
-         f"{cfg.hook_height:g} high"),
+         f"{cfg.hook_height:g} high{deco}"),
         (f"{cfg.thread_turns:g} turns of thread, {cfg.lid_height:.2f} mm high without the "
          "hook"),
         ("print it upright (skirt on the bed, hook up) with support only inside the "
@@ -548,10 +664,17 @@ CR123A = CapModel(
                         "(base compresa).")),
         "lid_fillet": ("Raccordo coperchio", ("Raccordo sul bordo esterno in cima alla testa; "
                        "0 = nessuno.")),
+        "lid_pattern": ("Decoro coperchio", ("Disegno in rilievo sulla parete esterna del "
+                        "coperchio. none = liscio; batte = quello del tappo decorato di "
+                        "Batte: festone sul bordo, due file di perline, gigli e stelline a 4 "
+                        "punte, ridimensionato all'altezza del coperchio (più giri di "
+                        "filetto = coperchio più alto = disegno più grande); i rilievi si "
+                        "stampano senza supporti. Sotto, il coperchio visto di lato.")),
     },
     section_titles={"cut": "Taglio", "battery": "Pila e LED (misure)",
                     "tube": "Tappo e tubo della pila", "thread": "Filetto",
-                    "lid": "Coperchio (uguale per tutte le palle)"},
+                    "lid": "Coperchio (uguale per tutte le palle)",
+                    "decoration": "Decorazione del coperchio"},
     add_cap=battery_cap.add_battery_cap,
     preview=_battery_preview,
     make_lid=_battery_lid,
@@ -559,6 +682,8 @@ CR123A = CapModel(
     ranges={"thread_turns": (battery_cap.TURNS_MIN, battery_cap.TURNS_MAX, 0.25)},
     readouts={"thread_turns": lambda c: (
         "coperchio: —" if c is None else f"coperchio alto {c.lid_height:.2f} mm senza gancio")},
+    choices={"lid_pattern": decoration.PATTERNS},
+    pictures={"lid_pattern": _battery_lid_side},
     lid_only=battery_cap.LID_ONLY,
     lid_shared=battery_cap.LID_SHARED,
     lid_file="lid_cr123a.stl",
@@ -582,8 +707,13 @@ def _check(m: CapModel) -> None:
     bad = (names ^ set(m.labels)) | (names ^ toml) | (set(m.lid_only + m.lid_shared) - names)
     if bad:
         raise RuntimeError(f"cap model {m.key}: parameters out of sync: {sorted(bad)}")
-    if (set(m.ranges) | set(m.readouts)) - names:
-        raise RuntimeError(f"cap model {m.key}: ranges/readouts of unknown parameters")
+    if (set(m.ranges) | set(m.readouts) | set(m.choices) | set(m.pictures)) - names:
+        raise RuntimeError(f"cap model {m.key}: ranges/readouts/choices/pictures of "
+                           "unknown parameters")
+    texts = {n for n, v in m.defaults().items() if isinstance(v, str)}
+    if texts != set(m.choices):
+        raise RuntimeError(f"cap model {m.key}: text parameters need choices: "
+                           f"{sorted(texts ^ set(m.choices))}")
     if m.make_lid is None and m.lid_params():
         raise RuntimeError(f"cap model {m.key}: lid parameters but no lid")
 

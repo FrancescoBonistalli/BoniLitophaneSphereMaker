@@ -62,7 +62,8 @@ options with `--help` on each command. This is the cap model `screw-lid`
 (the default); `--model KEY` picks another one, with its own options
 (models: `src/litho_sphere/caps/models.py`): `--model cr123a` = a CR123A
 battery + 5 mm LED in a tube hanging inside, the lid presses the contact
-(tight = on), lid `output/lid_cr123a.stl` (solid, with a hook on top).
+(tight = on), lid `output/lid_cr123a.stl` (solid, with a hook on top;
+`--lid-pattern batte` adds the relief of Batte's decorated lid).
 
 ## Printing tips
 

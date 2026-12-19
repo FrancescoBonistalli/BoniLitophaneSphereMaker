@@ -255,7 +255,12 @@ labels; ~0.3 s, so the GUI draws it only when the tab is shown,
 `_show_cap_picture`, cached per model and size — `test_cap_model_picture`);
 optional `ranges` (GUI field from/to/step, default 0..60 by 0.1) and
 `readouts` (param -> function(config or None) -> read-only text next to its
-field, `_cap_readouts`, updated on every change — `test_cap_readout`)
+field, `_cap_readouts`, updated on every change — `test_cap_readout`),
+`choices` (text parameter -> allowed values: GUI list, CLI choices; every str
+field needs one, `_check`) and `pictures` (param -> function(config or None,
+w, h, bg) -> image at the bottom of its section, `_cap_param_pictures`,
+`cap_param_pics`: redrawn 150 ms after a change, only while shown, on `<Map>`
+— `test_lid_pattern`)
 (`model_of(cfg)` finds the model from the parameter object). Models measure the ball on its mesh, so any model
 fits any ball. `litho-cap/litho-lid --model KEY` (options parsed in two
 passes: the model's own), GUI list in the "Tappo luce" tab, presets
@@ -286,7 +291,18 @@ for that instead of his 24.65 mm neck; but the disc height is a number of
 turns, `thread_turns` 2..4 (default 3; `cap_height` = turns x pitch, a
 property): the lid is loosened to switch off and must still hold the hanging
 ball (it comes off after cap_height - 0.65 mm of lift, ~turns - 0.3 turns;
-`test_thread_turns`); GUI readout = `lid_height` (outside, no hook). Shares light_cap's helpers
+`test_thread_turns`); GUI readout = `lid_height` (outside, no hook).
+`lid_pattern` (none | batte, `cr123a/decoration.py`): Batte's decorated-lid
+relief (his tappo_decorato.py, 04/12 drawing: festoon, beads, fleurs-de-lis,
+stars) on the straight outer wall, rim to fillet (`wall_height`), scaled as a
+whole (heights too: his slopes stay printable) by wall_height / 10.4
+(`Layout`; lilies/beads/scallops = closest count to his spacing, 12 lilies
+at 40 mm); the outer solid is then rings of vertices (`_decorated`, lily
+band computed for one lily and tiled, ~1 s) instead of the revolve; "none"
+keeps the revolve (same lid as before). GUI: side view of the lid alone
+(`_battery_lid_side` in models.py: per-pixel shading from `outline` + a
+relief texture + the hook rod, depth buffer, ~0.1 s) — `test_decorated_lid`,
+`test_lid_pattern`. Shares light_cap's helpers
 (`measure_ball`, `join_wall`, `inner_base`, `_helical`, `_ridge`). The hook
 rod is one swept tube (rings along the path), not a union of sphere hulls:
 those overlap on the same sphere surfaces and left slivers whose vertices

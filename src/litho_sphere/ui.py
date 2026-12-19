@@ -52,6 +52,7 @@ WHEEL_EVENTS = tuple(f"<{m}{e}>" for m in ("", "Shift-", "Alt-", "Shift-Alt-", "
                      for e in ("MouseWheel", "Button-4", "Button-5")) + ("<TouchpadScroll>",)
 WRAP = 520  # wrap width of the long texts on the right at 100 % (px)
 CAP_PICTURE_W, CAP_PICTURE_RATIO = 440, 0.6  # cap model picture at 100 % (px), height/width
+PARAM_PICTURE = (300, 170)  # CapModel.pictures at 100 % (px)
 TOOLTIP_MS = 400  # pointer still on a symbol button this long: its name pops up
 TONE_KEYS = ("gamma", "contrast", "shadows", "invert")  # PHOTO_KEYS in the "Tono" box
 PRESETS_DIR = "presets"  # named settings, in the work folder
@@ -679,6 +680,8 @@ def run_gui(workdir: Path) -> None:
             self.schedule_preview()
             if getattr(self, "_built", False):
                 self._show_cap_picture()  # new size
+                for _lab, redraw in self.cap_param_pics.values():
+                    redraw()
             if save:
                 try:
                     save_ui_setting("ui_scale", scale)
@@ -1183,16 +1186,21 @@ def run_gui(workdir: Path) -> None:
             self.cap_frames: dict[str, ttk.Frame] = {}
             self.cap_readouts: dict[tuple[str, str], ttk.Label] = {}  # (model, param)
             self.cap_folds: dict[tuple[str, str], Callable] = {}  # (model, section title)
+            # (model, param) -> label + its redraw (CapModel.pictures)
+            self.cap_param_pics: dict[tuple[str, str], tuple[ttk.Label, Callable]] = {}
             for key, m in CAP_MODELS.items():
                 frame, store, d = ttk.Frame(parent), {}, m.defaults()
                 for title, names in m.sections():
-                    specs = [Spec(n, *m.labels[n], rng=m.ranges.get(n, (0, 60, 0.1)))
+                    specs = [Spec(n, *m.labels[n], rng=m.ranges.get(n, (0, 60, 0.1)),
+                                  kind="choice" if n in m.choices else "float",
+                                  choices=m.choices.get(n, ()))
                              for n in names]
                     self.cap_folds[key, title] = self._section(
                         frame, title, specs, d, store,
                         lambda p, k=key: self._cap_ref(k, p), foldable=True)
                 self.cap_stores[key], self.cap_frames[key] = store, frame
                 self._cap_readouts(m, store)
+                self._cap_param_pictures(m, store)
             self.cap_model_var.trace_add("write", lambda *a: self._show_cap_model())
             self._show_cap_model()
 
@@ -1219,6 +1227,39 @@ def run_gui(workdir: Path) -> None:
                 p.var.trace_add("write", update)
             update()
             self.cap_readouts.update({(m.key, n): lab for n, lab in labels.items()})
+
+        def _cap_param_pictures(self, m: CapModel, store: dict[str, Param]) -> None:
+            """The model's pictures of the current parameters
+            (CapModel.pictures), each at the bottom of its parameter's
+            section; redrawn shortly after a change, only while shown (and
+            when it appears: unfolded, tab or model shown)."""
+            for name, draw in m.pictures.items():
+                box = store[name].widgets[0].master
+                lab = ttk.Label(box, anchor="center")
+                lab.grid(row=box.grid_size()[1], column=0, columnspan=5, pady=(4, 2))
+                pending: list[str] = []
+
+                def redraw(lab=lab, draw=draw, pending=pending) -> None:
+                    pending.clear()
+                    if not lab.winfo_ismapped():
+                        return
+                    try:
+                        cfg = m.config(**{n: p.get() for n, p in store.items()})
+                    except (ValueError, TypeError):
+                        cfg = None
+                    w, h = (round(v * self.ui_scale_value()) for v in PARAM_PICTURE)
+                    lab.image = ImageTk.PhotoImage(draw(cfg, w, h, BACKGROUND))
+                    lab.configure(image=lab.image)
+
+                def later(*_a, lab=lab, redraw=redraw, pending=pending) -> None:
+                    if pending:
+                        lab.after_cancel(pending.pop())
+                    pending.append(lab.after(150, redraw))
+
+                for p in store.values():
+                    p.var.trace_add("write", later)
+                lab.bind("<Map>", lambda e, later=later: later(), add="+")
+                self.cap_param_pics[m.key, name] = (lab, redraw)
 
         def cap_model(self) -> CapModel:
             title = self.cap_model_var.get()

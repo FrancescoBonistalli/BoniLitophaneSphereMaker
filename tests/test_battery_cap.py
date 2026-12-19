@@ -132,6 +132,44 @@ def test_lid_stays_watertight_as_stl(tmp_path):
     assert back.is_watertight and back.is_winding_consistent
 
 
+@pytest.mark.parametrize("turns", [2.0, 4.0])
+def test_decorated_lid(turns, tmp_path):
+    """lid_pattern = batte: Batte's festoon, beads, lilies and stars on the
+    straight outer wall, scaled to its height; the lid stays closed (also as
+    STL), its inside and hook are unchanged, nothing touches the battery."""
+    import manifold3d as mf
+
+    from litho_sphere.caps.cr123a import decoration
+    from litho_sphere.export import closed_and_consistent, export_stl, signed_volume
+
+    cfg = BatteryCapConfig(thread_turns=turns, lid_pattern="batte")
+    plain = BatteryCapConfig(thread_turns=turns)
+    lid, battery_mm3 = make_lid(cfg)
+    flat, _ = make_lid(plain)
+    assert battery_mm3 == 0
+    assert closed_and_consistent(lid.faces, len(lid.vertices))
+    assert _to_manifold(lid).genus() == 1  # still only the hook's opening
+    assert signed_volume(lid.vertices, lid.faces) > signed_volume(flat.vertices, flat.faces)
+    lay = decoration.Layout(cfg.cut_diameter / 2, cfg.wall_height)
+    assert lay.k == pytest.approx(cfg.wall_height / decoration.DESIGN_TOP)
+    v = lid.vertices
+    r = np.hypot(v[:, 0], v[:, 1])
+    rl = cfg.cut_diameter / 2
+    assert r.max() == pytest.approx(rl + lay.max_out, abs=0.02)  # the festoon
+    assert r[v[:, 2] > cfg.wall_height + 1e-6].max() <= rl + 1e-6  # fillet + head: plain
+    assert v[:, 2].max() == pytest.approx(flat.vertices[:, 2].max())  # same hook
+    # Only added outside: the plain lid is inside the decorated one (up to
+    # its coarser polygon) and what's added is all on the outer wall.
+    deco, base = _to_manifold(lid), _to_manifold(flat)
+    assert (base - deco).volume() < 0.5
+    core = mf.Manifold.cylinder(50, rl - BED_CHAMFER, rl - BED_CHAMFER, 256).translate(
+        (0, 0, -1))
+    assert ((deco - base) ^ core).volume() < 0.05
+    if turns == 2.0:
+        back = trimesh.load(export_stl(lid, tmp_path / "lid.stl"), force="mesh")
+        assert back.is_watertight and back.is_winding_consistent
+
+
 def test_ball_too_small_rejected():
     with pytest.raises(ValueError, match="too small"):
         add_battery_cap(ball(diameter=50.0))
@@ -175,7 +213,7 @@ def test_thread_turns(turns):
 def test_invalid_config_rejected():
     for kw in ({"dome_height": 2.5}, {"thread_tip": 2.0}, {"cone_flat_diameter": 5.0},
                {"hook_height": 5.0}, {"hook_width": 36.0}, {"thread_turns": 1.75},
-               {"thread_turns": 4.25}):
+               {"thread_turns": 4.25}, {"lid_pattern": "stars"}):
         with pytest.raises(ValueError):
             BatteryCapConfig(**kw)
 
@@ -213,6 +251,11 @@ def test_cli(tmp_path, capsys):
         assert mesh.is_watertight and mesh.bounds[0, 2] == pytest.approx(0, abs=1e-4)
     with pytest.raises(SystemExit):  # lid-only option not on litho-cap
         main([str(src), "--model", "cr123a", "--dome-height", "1.2"])
+    assert lid_main(["--model", "cr123a", "--lid-pattern", "batte",
+                     "-o", str(tmp_path / "deco.stl")]) == 0
+    assert "decoration batte" in capsys.readouterr().out
+    with pytest.raises(SystemExit):  # not one of the patterns
+        lid_main(["--model", "cr123a", "--lid-pattern", "stars"])
 
 
 def test_model_registered_and_previewed():
@@ -230,3 +273,12 @@ def test_model_registered_and_previewed():
 
     for colour in (BATTERY, LED, (226, 186, 120)):
         assert np.all(pic == colour, axis=-1).sum() > 30, colour
+    # Side view of the lid alone (GUI, under "Decorazione del coperchio").
+    side = CR123A.pictures["lid_pattern"]
+    bg = (43, 45, 52)
+    plain = np.asarray(side(BatteryCapConfig(), 300, 170, bg)).astype(int)
+    deco = np.asarray(side(BatteryCapConfig(lid_pattern="batte"), 300, 170, bg)).astype(int)
+    assert plain.shape == (170, 300, 3)
+    assert (np.abs(plain - bg).sum(-1) > 30).mean() > 0.3  # the lid fills the picture
+    assert (np.abs(deco - plain).sum(-1) > 30).sum() > 1000  # relief shows
+    assert np.all(np.asarray(side(None, 60, 40, bg)) == bg)  # invalid values: empty

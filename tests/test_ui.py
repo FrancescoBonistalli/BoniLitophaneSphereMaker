@@ -635,6 +635,52 @@ def test_cap_sections_fold(tmp_path, monkeypatch):
                              "▸ Filetto"]
 
 
+def test_lid_pattern(tmp_path, monkeypatch):
+    """CR123A "Decoro coperchio": a list of the patterns, the lid seen from
+    the side drawn under it (only while shown, again after a change), the
+    choice passed to litho-lid."""
+    tk = pytest.importorskip("tkinter")
+
+    from litho_sphere import ui
+
+    seen = {}
+
+    def mainloop(self, n=0):
+        app = self.app
+        app.advanced.set(True)
+        app.set_cap_model("cr123a")
+        app.notebook.select(app.cap_page)
+        p = app.cap_params["lid_pattern"]
+        lab, redraw = app.cap_param_pics["cr123a", "lid_pattern"]
+        seen["values"] = tuple(p.widgets[0].cget("values"))
+        self.update()
+        redraw()
+        seen["folded"] = str(lab.cget("image"))  # section folded: not drawn
+        app.cap_folds["cr123a", "Decorazione del coperchio"]()
+        self.update()
+        redraw()
+        first = str(lab.cget("image"))
+        p.var.set("batte")
+        redraw()
+        seen["images"] = (first, str(lab.cget("image")), lab.image.width())
+        seen["job"] = ui.lid_job("rosso", app.cap_values(), tmp_path, "cr123a")
+        self.destroy()
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setattr(tk.Tk, "mainloop", mainloop)
+    try:
+        ui.run_gui(tmp_path)
+    except tk.TclError as e:
+        pytest.skip(f"no usable display: {e}")
+    assert seen["values"] == ("none", "batte")
+    assert seen["folded"] == ""
+    first, second, width = seen["images"]
+    assert first and second and first != second and width == ui.PARAM_PICTURE[0]
+    job = seen["job"]
+    assert job.argv[-2:] == ["--lid-pattern", "batte"]
+    assert job.output == tmp_path / "rosso_lid_cr123a.stl"
+
+
 def test_info_popups(tmp_path, monkeypatch):
     """Explanations: each parameter has an "ⓘ" that opens a floating popup
     (click again, click elsewhere or Esc closes it)."""

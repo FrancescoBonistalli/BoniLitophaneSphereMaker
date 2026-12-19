@@ -62,3 +62,6 @@ hook_rod_diameter  = 2.5   # round rod of the hanging hook on top (Batte's)
 hook_width         = 6.3   # hook opening width (between the legs)
 hook_height        = 8.55  # hook height above the head (opening = this - rod - base)
 lid_fillet         = 1.0   # fillet on the head's outer top edge; 0 = none
+
+[decoration]
+lid_pattern = "none"  # decoration on the lid's outer wall: none, batte (Batte's festoon, beads, lilies and stars, scaled to the lid's height)

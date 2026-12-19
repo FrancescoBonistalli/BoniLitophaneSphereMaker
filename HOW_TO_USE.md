@@ -95,7 +95,12 @@ lid to switch off and it must still hold the hanging ball; it comes off
 after about 0.3 turns less than that (2.7 with 3). Print the ball upside down like the other model (Batte: supports
 only inside the battery tube); the lid upright like Batte's (skirt on the
 bed, hook up), with support only inside the skirt, under the ceiling and
-the dome. Defaults in
+the dome. *Decorazione del coperchio* (`--lid-pattern`): `none` (plain) or
+`batte`, the pattern of Batte's decorated lid (scalloped rim, two rows of
+beads, fleurs-de-lis and 4-point stars) in relief on the lid's outer wall,
+scaled to the lid's height (more thread turns = taller lid = bigger pattern;
+12 lilies around the 40 mm lid), printable without supports like his; the
+GUI shows the lid seen from the side under the list. Defaults in
 [`src/litho_sphere/caps/cr123a/defaults.toml`](src/litho_sphere/caps/cr123a/defaults.toml).
 
 The photo's top edge (cap side) doesn't end with a step: dark relief there
